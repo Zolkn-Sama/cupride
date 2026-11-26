@@ -576,3 +576,345 @@ fn main_start(edits: &[(std::ops::Range<usize>, String, bool)]) -> usize {
         .find(|(_, _, main)| *main)
         .map_or(0, |(r, _, _)| r.start)
 }
+
+// --- Navigation : définitions, références, symboles du projet ---
+
+/// Ce que l'on cherche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocationKind {
+    Definition,
+    Declaration,
+    Implementation,
+    TypeDefinition,
+    References,
+}
+
+impl LocationKind {
+    fn method(self) -> &'static str {
+        match self {
+            Self::Definition => "textDocument/definition",
+            Self::Declaration => "textDocument/declaration",
+            Self::Implementation => "textDocument/implementation",
+            Self::TypeDefinition => "textDocument/typeDefinition",
+            Self::References => "textDocument/references",
+        }
+    }
+
+    fn capability(self) -> &'static str {
+        match self {
+            Self::Definition => "definitionProvider",
+            Self::Declaration => "declarationProvider",
+            Self::Implementation => "implementationProvider",
+            Self::TypeDefinition => "typeDefinitionProvider",
+            Self::References => "referencesProvider",
+        }
+    }
+
+    /// Nom au pluriel, pour les messages.
+    fn plural(self) -> &'static str {
+        match self {
+            Self::Definition => "définitions",
+            Self::Declaration => "déclarations",
+            Self::Implementation => "implémentations",
+            Self::TypeDefinition => "définitions de type",
+            Self::References => "références",
+        }
+    }
+}
+
+/// Emplacements d'une réponse LSP (`Location`, liste de `Location` ou de `LocationLink`).
+fn lsp_locations(value: &Value) -> Vec<(std::path::PathBuf, Value)> {
+    let items = match value {
+        Value::Array(items) => items.clone(),
+        Value::Object(_) => vec![value.clone()],
+        _ => Vec::new(),
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let (uri, range) = if item["targetUri"].is_string() {
+                (&item["targetUri"], &item["targetSelectionRange"])
+            } else {
+                (&item["uri"], &item["range"])
+            };
+            Some((super::uri::uri_to_path(uri.as_str()?)?, range.clone()))
+        })
+        .collect()
+}
+
+/// Un symbole du projet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkspaceSymbol {
+    pub name: String,
+    pub kind: &'static str,
+    /// Conteneur (module, classe…).
+    pub container: Option<String>,
+    pub path: std::path::PathBuf,
+    pub(crate) range: Value,
+    pub(crate) encoding: PositionEncoding,
+}
+
+/// Genre d'un symbole (`SymbolKind`).
+fn symbol_kind(kind: Option<u64>) -> &'static str {
+    match kind.unwrap_or(0) {
+        1 => "fichier",
+        2 => "module",
+        3 => "espace de noms",
+        4 => "paquet",
+        5 => "classe",
+        6 => "méthode",
+        7 => "propriété",
+        8 => "champ",
+        9 => "constructeur",
+        10 => "énumération",
+        11 => "interface",
+        12 => "fonction",
+        13 => "variable",
+        14 => "constante",
+        22 => "variante",
+        23 => "structure",
+        26 => "paramètre de type",
+        _ => "symbole",
+    }
+}
+
+impl Editor {
+    /// Mot sous le curseur du document actif (pour les titres).
+    fn word_at_cursor(&self) -> String {
+        let Some(document) = self.active_document() else {
+            return String::new();
+        };
+        let head = document.selections().primary().head;
+        cupride_text::movement::word_range(document.buffer(), head)
+            .ok()
+            .and_then(|r| document.buffer().slice(r).ok())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    /// Demande les emplacements `kind` du symbole sous le curseur.
+    pub(crate) fn request_locations(&mut self, kind: LocationKind) -> Result<(), CommandError> {
+        let id = self.active_id().ok_or(CommandError::NoActiveDocument)?;
+        let target = self.lsp_target(id).ok_or_else(|| self.no_server_error())?;
+        let capability = &target.capabilities[kind.capability()];
+        if capability.is_null() || *capability == Value::Bool(false) {
+            return Err(CommandError::Failed(format!(
+                "le serveur de langage {} ne cherche pas les {}",
+                target.key.language,
+                kind.plural()
+            )));
+        }
+        let mut params = self
+            .position_params(id, &target)
+            .ok_or(CommandError::NoActiveDocument)?;
+        if kind == LocationKind::References {
+            params["context"] = json!({ "includeDeclaration": true });
+        }
+        self.locations_generation += 1;
+        let pending = Pending::Locations {
+            kind,
+            symbol: self.word_at_cursor(),
+            generation: self.locations_generation,
+        };
+        self.lsp_send(&target.key, kind.method(), params, pending);
+        Ok(())
+    }
+
+    /// Va à l'emplacement LSP `range` du fichier `path` (positions en `encoding`).
+    pub(crate) fn open_lsp_location(
+        &mut self,
+        path: &std::path::Path,
+        range: &Value,
+        encoding: PositionEncoding,
+    ) -> bool {
+        let Ok(id) = self.load(path) else {
+            return false;
+        };
+        self.record_jump();
+        self.show_document(id);
+        if let Some(document) = self.document_mut(id) {
+            let offset =
+                super::sync::offset_of(document.buffer(), &range["start"], encoding).unwrap_or(0);
+            document.set_selections(Selections::cursor(offset));
+        }
+        true
+    }
+
+    /// Réponse à une demande d'emplacements : un seul, on y va ; plusieurs, ils s'affichent dans
+    /// le panneau des références.
+    pub(crate) fn locations_answer(
+        &mut self,
+        server: &ServerKey,
+        kind: LocationKind,
+        symbol: &str,
+        generation: u64,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.locations_generation {
+            return;
+        }
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let locations = match result {
+            Ok(value) => lsp_locations(&value),
+            Err(error) => {
+                self.notify(crate::notifications::Level::Warning, error.message);
+                return;
+            }
+        };
+        match locations.as_slice() {
+            [] => {
+                self.notify(
+                    crate::notifications::Level::Info,
+                    format!(
+                        "aucune {} trouvée pour « {symbol} »",
+                        kind.plural().trim_end_matches('s')
+                    ),
+                );
+            }
+            [(path, range)] if kind != LocationKind::References => {
+                self.open_lsp_location(&path.clone(), &range.clone(), encoding);
+                self.flush_events();
+            }
+            _ => {
+                let count = locations.len();
+                let title = format!("{count} {} de « {symbol} »", kind.plural());
+                self.references = self.build_location_list(title, &locations, encoding);
+                self.show_side_panel(crate::layout::PanelKind::REFERENCES, 0.3);
+                self.flush_events();
+            }
+        }
+    }
+
+    /// Liste d'emplacements (avec le texte de chaque ligne) pour un panneau.
+    fn build_location_list(
+        &self,
+        title: String,
+        locations: &[(std::path::PathBuf, Value)],
+        encoding: PositionEncoding,
+    ) -> crate::diagnostics::LocationList {
+        use crate::diagnostics::{Location, LocationFile, LocationList};
+
+        let mut files: Vec<LocationFile> = Vec::new();
+        let mut contents: std::collections::HashMap<std::path::PathBuf, cupride_text::Rope> =
+            std::collections::HashMap::new();
+        for (path, range) in locations {
+            let text = contents.entry(path.clone()).or_insert_with(|| {
+                match self.find_by_path(path).and_then(|id| self.document(id)) {
+                    Some(document) => document.buffer().clone(),
+                    None => cupride_text::Rope::from_text(
+                        &std::fs::read_to_string(path).unwrap_or_default(),
+                    ),
+                }
+            });
+            let offset = super::sync::offset_of(text, &range["start"], encoding).unwrap_or(0);
+            let line = text.byte_to_line(offset).unwrap_or(0);
+            let location = Location {
+                line: line + 1,
+                column: crate::diagnostics::char_column(text, offset),
+                text: text.line(line).unwrap_or_default().trim().to_owned(),
+                severity: None,
+            };
+            match files.iter_mut().find(|f| &f.path == path) {
+                Some(file) => file.items.push(location),
+                None => files.push(LocationFile {
+                    path: path.clone(),
+                    items: vec![location],
+                }),
+            }
+        }
+        for file in &mut files {
+            file.items.sort_by_key(|l| (l.line, l.column));
+        }
+        LocationList {
+            title,
+            files,
+            generation: self.locations_generation,
+        }
+    }
+
+    /// Symboles du projet reçus pour la dernière demande.
+    pub fn workspace_symbols(&self) -> &[WorkspaceSymbol] {
+        &self.workspace_symbols
+    }
+
+    /// Demande aux serveurs prêts les symboles du projet qui correspondent à `query`. Renvoie
+    /// `false` si aucun serveur ne les cherche.
+    pub fn request_workspace_symbols(&mut self, query: &str) -> bool {
+        self.sync_lsp();
+        self.workspace_symbols_generation += 1;
+        let generation = self.workspace_symbols_generation;
+        self.workspace_symbols.clear();
+        let keys: Vec<ServerKey> = self
+            .lsp
+            .servers
+            .values()
+            .filter(|s| s.state == ServerState::Running)
+            .filter(|s| {
+                let capability = &s.capabilities["workspaceSymbolProvider"];
+                !capability.is_null() && *capability != Value::Bool(false)
+            })
+            .map(|s| s.key.clone())
+            .collect();
+        for key in &keys {
+            self.lsp_send(
+                key,
+                "workspace/symbol",
+                json!({ "query": query }),
+                Pending::WorkspaceSymbols { generation },
+            );
+        }
+        !keys.is_empty()
+    }
+
+    /// Réponse d'un serveur aux symboles du projet : ajoutée à celles des autres serveurs.
+    pub(crate) fn workspace_symbols_answer(
+        &mut self,
+        server: &ServerKey,
+        generation: u64,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.workspace_symbols_generation {
+            return;
+        }
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let Ok(Value::Array(items)) = result else {
+            return;
+        };
+        self.workspace_symbols
+            .extend(items.iter().filter_map(|item| {
+                let location = &item["location"];
+                Some(WorkspaceSymbol {
+                    name: item["name"].as_str()?.to_owned(),
+                    kind: symbol_kind(item["kind"].as_u64()),
+                    container: item["containerName"]
+                        .as_str()
+                        .filter(|c| !c.is_empty())
+                        .map(ToOwned::to_owned),
+                    path: super::uri::uri_to_path(location["uri"].as_str()?)?,
+                    range: location["range"].clone(),
+                    encoding,
+                })
+            }));
+    }
+
+    /// Va au symbole du projet de rang `index`.
+    pub fn open_workspace_symbol(&mut self, index: usize) -> bool {
+        let Some(symbol) = self.workspace_symbols.get(index).cloned() else {
+            return false;
+        };
+        let opened = self.open_lsp_location(&symbol.path, &symbol.range, symbol.encoding);
+        self.flush_events();
+        opened
+    }
+}

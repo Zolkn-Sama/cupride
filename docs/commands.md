@@ -336,6 +336,28 @@ précédente, et le snippet finit à sa dernière zone ou quand le curseur en so
 | `completion list` | Propositions affichées, la choisie marquée d'un `>`. |
 | `snippet next`, `snippet previous` | Zone suivante ou précédente du snippet inséré. |
 
+## Navigation dans le code
+
+D'après le serveur de langage. Un seul résultat : on y va ; plusieurs : ils s'affichent dans le
+panneau des références (par fichier, avec le texte de chaque ligne ; Entrée ou un double clic
+ouvre, Espace ou un clic en aperçu).
+
+| Commande | Description |
+|---|---|
+| `lsp definition` | Va à la définition du symbole sous le curseur (`F12`). |
+| `lsp declaration` | Va à sa déclaration. |
+| `lsp implementation` | Va à son implémentation (`mod+F12`). |
+| `lsp type-definition` | Va à la définition de son type. |
+| `lsp references` | Ses références, dans le panneau des références (`Maj+F12`). |
+| `ui workspace-symbols` | Symboles du projet dans un sélecteur : les serveurs sont interrogés à chaque frappe, Entrée va au symbole (`mod+t`). |
+| `lsp workspace-symbols [requête]` | Demande les symboles du projet aux serveurs. |
+| `nav back` | Revient à l'endroit d'avant le dernier saut (`Alt+←` ; `Ctrl+-` sous macOS). |
+| `nav forward` | Repart vers l'endroit quitté (`Alt+→` ; `Ctrl+Maj+-`). |
+
+Un saut est retenu dans l'historique de navigation quand le document change, quand le curseur
+part à dix lignes ou plus sans que le texte change (aller à la ligne, recherche, plan…), et à
+chaque définition ou symbole atteint par le serveur de langage. Cent sauts au plus sont gardés.
+
 ## `diagnostic` — erreurs et avertissements
 
 Les diagnostics des serveurs de langage s'affichent pendant la frappe : plage soulignée de la

@@ -300,6 +300,17 @@ impl Default for ViewRegistry {
             }),
         );
         registry.register(
+            PanelKind::REFERENCES,
+            Box::new(|panel, settings, scale| {
+                Box::new(crate::locations_view::LocationsView::new(
+                    PanelKind::REFERENCES,
+                    panel,
+                    settings.clone(),
+                    scale,
+                ))
+            }),
+        );
+        registry.register(
             PanelKind::EXPLORER,
             Box::new(|panel, settings, scale| {
                 Box::new(crate::explorer::ExplorerView::new(
@@ -392,6 +403,7 @@ pub fn panel_title(editor: &Editor, panel: PanelId) -> String {
         Some(PanelKind::EXPLORER) => "Explorateur".to_owned(),
         Some(PanelKind::SEARCH) => "Recherche".to_owned(),
         Some(PanelKind::DIAGNOSTICS) => "Diagnostics".to_owned(),
+        Some(PanelKind::REFERENCES) => "Références".to_owned(),
         Some(kind) => kind.to_owned(),
         None => String::new(),
     }
@@ -946,7 +958,7 @@ mod tests {
         assert!(registry.contains("editor"));
         assert_eq!(
             registry.kinds().collect::<Vec<_>>(),
-            vec!["diagnostics", "editor", "explorer", "search"]
+            vec!["diagnostics", "editor", "explorer", "references", "search"]
         );
         let settings = ViewSettings::default();
         let view = registry
