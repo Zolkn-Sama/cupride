@@ -92,6 +92,13 @@ pub(crate) enum Pending {
     },
     /// Détails de la proposition `index` des propositions numéro `generation`.
     CompletionResolve { generation: u64, index: usize },
+    /// Informations de survol à la position `offset` du document.
+    Hover {
+        document: DocumentId,
+        offset: usize,
+        generation: u64,
+        from_mouse: bool,
+    },
 }
 
 /// Réponse à une requête, à traiter par l'éditeur.

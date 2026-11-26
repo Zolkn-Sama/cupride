@@ -98,6 +98,24 @@ impl Theme {
         Color::rgba(self.muted.r, self.muted.g, self.muted.b, 0x48)
     }
 
+    /// Couleur du thème pour la catégorie de coloration `highlight`.
+    pub fn syntax_color(&self, highlight: cupride_core::syntax::Highlight) -> Color {
+        use cupride_core::syntax::Highlight;
+        let colors = &self.syntax;
+        match highlight {
+            Highlight::Comment => colors.comment,
+            Highlight::Keyword => colors.keyword,
+            Highlight::String => colors.string,
+            Highlight::Number => colors.number,
+            Highlight::Constant => colors.constant,
+            Highlight::Function => colors.function,
+            Highlight::Type => colors.r#type,
+            Highlight::Variable => colors.variable,
+            Highlight::Operator => colors.operator,
+            Highlight::Punctuation => colors.punctuation,
+        }
+    }
+
     pub fn search_match(&self) -> Color {
         Color::rgba(self.accent.r, self.accent.g, self.accent.b, 0x55)
     }

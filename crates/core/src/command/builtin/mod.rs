@@ -7,6 +7,7 @@ mod edit;
 mod explorer;
 mod file;
 mod folds;
+mod hover;
 mod keys;
 mod layout;
 mod lines;
@@ -56,6 +57,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     lsp::register(registry)?;
     diagnostics::register(registry)?;
     completion::register(registry)?;
+    hover::register(registry)?;
     Ok(())
 }
 
