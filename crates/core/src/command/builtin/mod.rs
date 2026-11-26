@@ -8,6 +8,7 @@ mod folds;
 mod keys;
 mod layout;
 mod lines;
+mod lsp;
 mod notifications;
 mod pairs;
 mod panel;
@@ -50,6 +51,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     structure::register(registry)?;
     pairs::register(registry)?;
     folds::register(registry)?;
+    lsp::register(registry)?;
     Ok(())
 }
 

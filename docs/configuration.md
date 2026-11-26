@@ -43,6 +43,9 @@ d'état (`Rust`, `Python`, `Makefile`…).
 | `wrap` | `true`, `false` | Retour à la ligne pour ce langage (par exemple pour Markdown). |
 | `rulers` | liste de colonnes | Règles verticales pour ce langage. |
 | `auto_close` | `true`, `false` | Paires fermées automatiquement pour ce langage. |
+| `lsp` | `true`, `false` | Lancer un serveur de langage pour ce langage. |
+| `lsp_command` | texte | Programme du serveur de langage, à la place de celui connu de CuprIDE (ou pour un langage qu'il ne connaît pas). |
+| `lsp_args` | liste de textes | Arguments du serveur (`["--background-index"]`). |
 
 ```toml
 [languages.Makefile]
@@ -295,6 +298,13 @@ captures des requêtes de coloration des grammaires sont ramenées à ces catég
 
 Les fichiers des thèmes intégrés servent d'exemples complets :
 [`crates/ui/themes/`](../crates/ui/themes/).
+
+## `[lsp]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `enabled` | `true`, `false` | `true` | Lancer des serveurs de langage. |
+| `trace` | `true`, `false` | `false` | Journal du trafic avec les serveurs (cible `cupride_lsp::trafic`), pour le débogage. |
 
 ## Fichier par défaut
 

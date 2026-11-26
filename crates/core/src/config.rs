@@ -132,10 +132,23 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # "compositor" (le compositeur choisit). Une notification le signale. Sans effet ailleurs.
 # wayland_placement = "fullscreen"
 
+[lsp]
+# Serveurs de langage (LSP) : diagnostics, complétion, navigation… Un serveur est lancé par
+# langage et par projet, à l'ouverture du premier fichier concerné.
+# enabled = true
+
+# Journal du trafic avec les serveurs (cible cupride_lsp::trafic du journal), pour le débogage.
+# trace = false
+
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
 # indent_style = "tabs"
 # indent_width = 8
+
+# [languages.C]
+# Serveur de langage : commande et arguments, ou lsp = false pour ne pas en lancer.
+# lsp_command = "clangd"
+# lsp_args = ["--background-index"]
 
 [keys]
 # Raccourcis : touches = "ligne de commande". Ils s'ajoutent aux raccourcis par défaut et les
@@ -356,6 +369,25 @@ pub struct TabsConfig {
     pub preview: bool,
 }
 
+/// Section `[lsp]` : serveurs de langage.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LspConfig {
+    /// Lancer des serveurs de langage.
+    pub enabled: bool,
+    /// Journal du trafic.
+    pub trace: bool,
+}
+
+impl Default for LspConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            trace: false,
+        }
+    }
+}
+
 /// Section `[session]` : espace de travail entre deux lancements.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -461,16 +493,25 @@ pub struct LanguageConfig {
     pub rulers: Option<Vec<usize>>,
     /// Paires fermées automatiquement, à la place de `[editor] auto_close`.
     pub auto_close: Option<bool>,
+    /// Lancer un serveur de langage pour ce langage.
+    pub lsp: Option<bool>,
+    /// Commande du serveur de langage, à la place de celle connue de CuprIDE.
+    pub lsp_command: Option<String>,
+    /// Arguments du serveur de langage.
+    pub lsp_args: Option<Vec<String>>,
 }
 
 /// Clés connues d'une section `[languages.<Nom>]`.
-const LANGUAGE_KEYS: [&str; 6] = [
+const LANGUAGE_KEYS: [&str; 9] = [
     "indent_style",
     "indent_width",
     "comment",
     "wrap",
     "rulers",
     "auto_close",
+    "lsp",
+    "lsp_command",
+    "lsp_args",
 ];
 
 /// Configuration complète.
@@ -495,6 +536,8 @@ pub struct Config {
     pub explorer: ExplorerConfig,
     /// Section `[window]`.
     pub window: WindowConfig,
+    /// Section `[lsp]`.
+    pub lsp: LspConfig,
     /// Sections `[languages.<Nom>]`, par nom de langage.
     pub languages: BTreeMap<String, LanguageConfig>,
     /// Section `[keys]` : touches → ligne de commande (vide pour retirer un raccourci).
@@ -502,7 +545,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 11] = [
+const KNOWN_KEYS: [(&str, &[&str]); 12] = [
     (
         "editor",
         &[
@@ -536,6 +579,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 11] = [
     ("session", &["restore"]),
     ("explorer", &["ignored"]),
     ("window", &["quit_on_last_close", "wayland_placement"]),
+    ("lsp", &["enabled", "trace"]),
     ("keys", &[]),
 ];
 

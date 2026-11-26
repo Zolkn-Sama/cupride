@@ -286,6 +286,26 @@ Les curseurs sautent les lignes masquées (↑, ↓, ←, →) ; un curseur plac
 | `fold open-all` | Déplie tout (`mod+k mod+j`). |
 | `fold list` | Blocs repliés : ligne d'en-tête et lignes masquées. |
 
+## `lsp` — serveurs de langage
+
+Un serveur de langage (LSP) est lancé à l'ouverture du premier fichier d'un langage, un par
+langage et par racine de projet, partagé par toutes les fenêtres. La racine est le projet ouvert
+s'il contient le fichier, sinon le plus proche dossier parent qui contient un marqueur du langage
+(`Cargo.toml`, `compile_commands.json`, `package.json`…) ou `.git`. Serveurs connus : Rust
+(`rust-analyzer`), C et C++ (`clangd`), Python (`pyright-langserver`), JavaScript et TypeScript
+(`typescript-language-server`), Go (`gopls`), Markdown (`marksman`), TOML (`taplo`), JSON,
+Shell, Lua, Zig ; un autre se règle avec `[languages.<Nom>] lsp_command`.
+
+Un serveur introuvable est signalé avec la façon de l'installer. Un serveur qui plante est
+relancé, trois fois au plus en trois minutes ; ensuite il reste arrêté jusqu'à `lsp restart`. À
+la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `exit`).
+
+| Commande | Description |
+|---|---|
+| `lsp status` | État de chaque serveur : langage, racine, état, programme, pid, encodage des positions, documents. |
+| `lsp restart [langage]` | Relance les serveurs du langage du document actif (ou du langage donné) ; ses documents lui sont réannoncés. |
+| `lsp trace [on\|off\|toggle]` | Journal du trafic avec les serveurs, dans le journal de CuprIDE (cible `cupride_lsp::trafic`). Aussi : `[lsp] trace`. |
+
 ## `outline` — plan du document
 
 Fonctions, méthodes, types, traits, modules et macros du document (titres en Markdown), d'après

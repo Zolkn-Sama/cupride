@@ -34,6 +34,8 @@ pub(crate) enum AppEvent {
     ProjectResults,
     /// Une analyse syntaxique en arrière-plan est finie.
     SyntaxParsed,
+    /// Un serveur de langage a envoyé des messages.
+    Lsp,
 }
 
 /// Ce que le thread d'indexation envoie.

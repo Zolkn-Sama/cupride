@@ -219,6 +219,13 @@ impl App {
         remote: Arc<Mutex<Vec<cupride_ipc::Incoming>>>,
     ) -> Self {
         let text = TextSystem::new();
+        // Les messages des serveurs de langage réveillent la boucle.
+        let lsp_waker = proxy.clone();
+        editor
+            .lsp_mut()
+            .set_waker(cupride_core::lsp::Waker::new(move || {
+                let _ = lsp_waker.send_event(AppEvent::Lsp);
+            }));
         // Les analyses syntaxiques longues se font dans un thread, qui réveille la boucle.
         let waker = proxy.clone();
         editor.set_syntax_waker(cupride_core::syntax::Waker::new(move || {
@@ -1614,6 +1621,12 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Remote => self.remote_requests(event_loop),
             AppEvent::SearchDone => self.search_done(),
             AppEvent::ProjectResults => self.project_results(),
+            AppEvent::Lsp => {
+                if self.editor.poll_lsp() {
+                    self.after_any_command(Instant::now());
+                    self.redraw_all();
+                }
+            }
             AppEvent::SyntaxParsed => {
                 if self.editor.poll_syntax() {
                     self.redraw_all();
@@ -1824,6 +1837,7 @@ impl ApplicationHandler<AppEvent> for App {
             );
         }
         self.save_session();
+        self.editor.shutdown_lsp();
         // Fermeture normale : les copies de récupération ne servent plus.
         if let Err(error) = self.editor.finish_recovery() {
             tracing::warn!("récupération après plantage : {error}");

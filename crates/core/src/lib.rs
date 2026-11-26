@@ -9,6 +9,7 @@
 //! - [`config`] : configuration TOML de l'utilisateur.
 //! - [`events`] : événements publiés par le noyau (document ouvert, modifié, enregistré,
 //!   fermé, focus changé).
+//! - [`lsp`] : serveurs de langage, un par langage et par racine de projet.
 //! - [`notifications`] : informations, avertissements et erreurs, avec leur historique.
 //! - [`keymap`] : raccourcis clavier, simples ou en séquence, sans aucune logique.
 //! - [`Document`] : un texte, son fichier, son historique et ses sélections.
@@ -29,6 +30,7 @@ pub mod events;
 pub mod indent;
 pub mod keymap;
 pub mod language;
+pub mod lsp;
 pub mod monitors;
 pub mod notifications;
 mod panels;

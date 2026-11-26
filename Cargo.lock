@@ -668,6 +668,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cupride-layout",
+ "cupride-lsp",
  "cupride-syntax",
  "cupride-text",
  "directories",

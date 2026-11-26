@@ -82,6 +82,8 @@ pub struct Editor {
     trash: Trash,
     /// Réveil de l'interface quand une analyse syntaxique en arrière-plan est finie.
     syntax_waker: Option<cupride_syntax::Waker>,
+    /// Serveurs de langage.
+    pub(crate) lsp: crate::lsp::Lsp,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
     last_copy: Option<LastCopy>,
     /// Zoom de l'interface (1 : taille normale), multiplié par l'échelle de l'écran.
@@ -164,6 +166,7 @@ impl Editor {
                 ))
             })),
             syntax_waker: None,
+            lsp: crate::lsp::Lsp::default(),
             last_copy: None,
             zoom: 1.0,
             wrap_override: None,
@@ -417,6 +420,166 @@ impl Editor {
         for event in events {
             self.events.publish(event);
         }
+        self.sync_lsp();
+    }
+
+    /// Serveurs de langage.
+    pub fn lsp(&self) -> &crate::lsp::Lsp {
+        &self.lsp
+    }
+
+    /// Serveurs de langage, modifiables (réveil, lanceur des tests).
+    pub fn lsp_mut(&mut self) -> &mut crate::lsp::Lsp {
+        &mut self.lsp
+    }
+
+    /// Annonce aux serveurs de langage les documents ouverts, modifiés, enregistrés et fermés,
+    /// en lançant les serveurs nécessaires.
+    pub(crate) fn sync_lsp(&mut self) {
+        use crate::lsp::{OpenDocument, ServerKey, ServerState, root_for, spec_for, uri};
+        use serde_json::json;
+
+        let Self {
+            lsp,
+            documents,
+            config,
+            project,
+            ..
+        } = self;
+        let close = |lsp: &mut crate::lsp::Lsp, id: DocumentId| {
+            if let Some(open) = lsp.documents.remove(&id)
+                && let Some(server) = lsp.servers.get_mut(&open.server)
+            {
+                server.notify(
+                    "textDocument/didClose",
+                    json!({ "textDocument": { "uri": open.uri } }),
+                );
+            }
+        };
+        let closed: Vec<DocumentId> = lsp
+            .documents
+            .keys()
+            .filter(|id| !documents.contains_key(**id))
+            .copied()
+            .collect();
+        for id in closed {
+            close(lsp, id);
+        }
+        for (id, document) in documents.iter() {
+            let target = document
+                .path()
+                .zip(document.language())
+                .and_then(|(path, language)| Some((path, spec_for(config, language)?)));
+            if let Some(open) = lsp.documents.get(&id).cloned() {
+                let same = target.as_ref().is_some_and(|(path, spec)| {
+                    open.path == *path && open.server.language == spec.language
+                });
+                if same {
+                    let Some(server) = lsp.servers.get_mut(&open.server) else {
+                        continue;
+                    };
+                    let mut open = open;
+                    if open.revision != document.revision() {
+                        open.revision = document.revision();
+                        server.notify(
+                            "textDocument/didChange",
+                            json!({
+                                "textDocument": { "uri": open.uri, "version": open.revision },
+                                "contentChanges": [{ "text": document.buffer().to_string() }],
+                            }),
+                        );
+                    }
+                    if open.saves != document.save_count() {
+                        open.saves = document.save_count();
+                        server.notify(
+                            "textDocument/didSave",
+                            json!({ "textDocument": { "uri": open.uri } }),
+                        );
+                    }
+                    lsp.documents.insert(id, open);
+                    continue;
+                }
+                // Renommé, ou langage changé : fermé, puis rouvert ci-dessous.
+                close(lsp, id);
+            }
+            let Some((path, spec)) = target else {
+                continue;
+            };
+            let key = ServerKey {
+                language: spec.language.clone(),
+                root: root_for(&spec, path, project.as_deref()),
+            };
+            let server = lsp.ensure(&key, &spec);
+            if matches!(server.state, ServerState::Stopped(_)) {
+                continue;
+            }
+            let uri = uri::path_to_uri(path);
+            server.notify(
+                "textDocument/didOpen",
+                json!({
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": spec.language_id,
+                        "version": document.revision(),
+                        "text": document.buffer().to_string(),
+                    },
+                }),
+            );
+            lsp.documents.insert(
+                id,
+                OpenDocument {
+                    server: key,
+                    uri,
+                    path: path.to_owned(),
+                    revision: document.revision(),
+                    saves: document.save_count(),
+                },
+            );
+        }
+        for (level, message) in std::mem::take(&mut lsp.notices) {
+            self.notifications.push(level, message);
+        }
+    }
+
+    /// Traite les messages arrivés des serveurs de langage (à appeler quand l'application est
+    /// réveillée). Renvoie `true` s'il s'est passé quelque chose (les vues sont à redessiner).
+    pub fn poll_lsp(&mut self) -> bool {
+        let (answers, notifications) = self.lsp.poll();
+        let changed =
+            !answers.is_empty() || !notifications.is_empty() || !self.lsp.notices.is_empty();
+        for answer in answers {
+            self.lsp_answer(answer);
+        }
+        for (server, method, params) in notifications {
+            self.lsp_notification(&server, &method, params);
+        }
+        // Serveurs relancés : leurs documents leur sont réannoncés.
+        self.sync_lsp();
+        changed
+    }
+
+    /// Réponse d'un serveur à une requête de l'éditeur.
+    fn lsp_answer(&mut self, answer: crate::lsp::Answer) {
+        match answer.pending {
+            crate::lsp::Pending::Shutdown => {}
+        }
+    }
+
+    /// Notification d'un serveur (diagnostics…).
+    fn lsp_notification(
+        &mut self,
+        server: &crate::lsp::ServerKey,
+        method: &str,
+        params: serde_json::Value,
+    ) {
+        let _ = (server, params);
+        tracing::debug!(méthode = method, "notification de serveur ignorée");
+    }
+
+    /// Arrête proprement les serveurs de langage (à la fermeture de l'application), en
+    /// attendant au plus une seconde.
+    pub fn shutdown_lsp(&mut self) {
+        self.lsp.shutdown(std::time::Duration::from_secs(1));
     }
 
     /// Raccourcis clavier.
@@ -504,6 +667,7 @@ impl Editor {
         }
         self.keymap = keymap;
         self.theme = config.view.theme.clone();
+        self.lsp.set_trace(config.lsp.trace);
         self.config = config;
         let config = &self.config;
         for (_, document) in &mut self.documents {
