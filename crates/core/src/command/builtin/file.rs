@@ -88,6 +88,15 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
                         document.display_name()
                     )));
                 }
+                // Mise en forme d'abord, si elle est demandée et possible : l'enregistrement
+                // suivra sa réponse (ou l'attente dépassée).
+                let language = document.language();
+                let format = editor.config().format_on_save_for(language);
+                let id = editor.active_id().ok_or(CommandError::NoActiveDocument)?;
+                if format && editor.request_format(id, false, true)? {
+                    return Ok(CommandOutput::None);
+                }
+                let (_, document) = active(editor)?;
                 document.save()?;
                 Ok(CommandOutput::message(format!(
                     "« {} » enregistré",

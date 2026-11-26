@@ -107,6 +107,8 @@ pub struct Editor {
     pub(crate) pending_change: Option<crate::lsp::workspace_edit::WorkspaceChange>,
     /// Actions de code reçues : serveur, titre, action brute.
     pub(crate) code_actions: Vec<(crate::lsp::ServerKey, String, serde_json::Value)>,
+    /// Documents à enregistrer après leur mise en forme, au plus tard à l'instant donné.
+    pub(crate) format_saves: Vec<(DocumentId, std::time::Instant)>,
     /// Commandes en cours d'exécution (une commande peut en lancer d'autres).
     command_depth: usize,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
@@ -205,6 +207,7 @@ impl Editor {
             hover_generation: 0,
             jumps: crate::navigation::Jumps::default(),
             command_depth: 0,
+            format_saves: Vec::new(),
             pending_change: None,
             code_actions: Vec::new(),
             references: crate::diagnostics::LocationList::default(),
@@ -678,6 +681,11 @@ impl Editor {
                     self.notify(crate::notifications::Level::Warning, error.message);
                 }
             }
+            Pending::Format {
+                document,
+                revision,
+                save,
+            } => self.format_answer(&answer.server, document, revision, save, answer.result),
             Pending::Hover {
                 document,
                 offset,

@@ -1164,3 +1164,169 @@ impl Editor {
         }
     }
 }
+
+// --- Mise en forme ---
+
+/// Attente au plus de la mise en forme avant un enregistrement : au-delà, le document est
+/// enregistré tel quel.
+pub const FORMAT_ON_SAVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl Editor {
+    /// Demande la mise en forme du document `id` (de sa sélection principale si `selection` et
+    /// qu'elle n'est pas vide) ; `save` : enregistré ensuite. Renvoie `false` si le serveur ne
+    /// met pas en forme.
+    pub(crate) fn request_format(
+        &mut self,
+        id: DocumentId,
+        selection: bool,
+        save: bool,
+    ) -> Result<bool, CommandError> {
+        let Some(target) = self.lsp_target(id) else {
+            return Ok(false);
+        };
+        let document = self.document(id).ok_or(CommandError::NoActiveDocument)?;
+        let indent = document.indent();
+        let options = json!({
+            "tabSize": indent.width,
+            "insertSpaces": !indent.tabs,
+            "trimTrailingWhitespace": true,
+            "insertFinalNewline": true,
+        });
+        let range = document.selections().primary().range();
+        let provides = |name: &str| {
+            let capability = &target.capabilities[name];
+            !capability.is_null() && *capability != Value::Bool(false)
+        };
+        let (method, params) = if selection
+            && !range.is_empty()
+            && provides("documentRangeFormattingProvider")
+        {
+            let lsp = super::sync::lsp_range(document.buffer(), range, target.encoding)
+                .ok_or(CommandError::NoActiveDocument)?;
+            (
+                "textDocument/rangeFormatting",
+                json!({ "textDocument": { "uri": target.uri }, "range": lsp, "options": options }),
+            )
+        } else if provides("documentFormattingProvider") {
+            (
+                "textDocument/formatting",
+                json!({ "textDocument": { "uri": target.uri }, "options": options }),
+            )
+        } else {
+            return Ok(false);
+        };
+        let pending = Pending::Format {
+            document: id,
+            revision: document.revision(),
+            save,
+        };
+        if save {
+            self.format_saves
+                .push((id, std::time::Instant::now() + FORMAT_ON_SAVE_TIMEOUT));
+        }
+        Ok(self.lsp_send(&target.key, method, params, pending))
+    }
+
+    /// Réponse à une mise en forme : modifications faites (si le document n'a pas changé
+    /// entre-temps), puis enregistrement s'il était demandé.
+    pub(crate) fn format_answer(
+        &mut self,
+        server: &ServerKey,
+        id: DocumentId,
+        revision: u64,
+        save: bool,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let waiting = self.format_saves.iter().any(|(d, _)| *d == id);
+        if save && !waiting {
+            // Enregistré entre-temps (attente dépassée).
+            return;
+        }
+        if let (Ok(Value::Array(edits)), Some(document)) = (&result, self.document_mut(id))
+            && document.revision() == revision
+        {
+            let mut edits: Vec<(std::ops::Range<usize>, String)> = edits
+                .iter()
+                .filter_map(|e| {
+                    Some((
+                        range_of(document.buffer(), &e["range"], encoding)?,
+                        e["newText"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect();
+            edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+            let applied = document.transact(EditKind::Other, |buffer, tx| {
+                for (range, text) in &edits {
+                    let edit = Edit::replace(buffer, range.clone(), text)?;
+                    tx.apply(buffer, edit)?;
+                }
+                Ok(())
+            });
+            if let Err(error) = applied {
+                self.notify(
+                    crate::notifications::Level::Warning,
+                    format!("mise en forme impossible : {error}"),
+                );
+            }
+        } else if let Err(error) = &result {
+            self.notify(
+                crate::notifications::Level::Warning,
+                format!("mise en forme impossible : {}", error.message),
+            );
+        }
+        if save {
+            self.format_saves.retain(|(d, _)| *d != id);
+            self.save_after_format(id);
+        }
+        self.flush_events();
+    }
+
+    /// Enregistre le document `id` (après sa mise en forme, ou l'attente dépassée).
+    fn save_after_format(&mut self, id: DocumentId) {
+        let Some(document) = self.document_mut(id) else {
+            return;
+        };
+        let name = document.display_name();
+        match document.save() {
+            Ok(()) => {
+                self.notify(
+                    crate::notifications::Level::Info,
+                    format!("« {name} » mis en forme et enregistré"),
+                );
+            }
+            Err(error) => {
+                self.notify(crate::notifications::Level::Error, error.to_string());
+            }
+        }
+    }
+
+    /// Prochain instant où une attente des serveurs expire (mise en forme avant enregistrement).
+    pub fn lsp_deadline(&self) -> Option<std::time::Instant> {
+        self.format_saves.iter().map(|(_, at)| *at).min()
+    }
+
+    /// Les attentes expirées à `now` : les documents dont la mise en forme n'est pas arrivée sont
+    /// enregistrés tels quels. Renvoie `true` s'il s'est passé quelque chose.
+    pub fn lsp_timeouts(&mut self, now: std::time::Instant) -> bool {
+        let expired: Vec<DocumentId> = self
+            .format_saves
+            .iter()
+            .filter(|(_, at)| *at <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        self.format_saves.retain(|(_, at)| *at > now);
+        for id in &expired {
+            self.save_after_format(*id);
+        }
+        if !expired.is_empty() {
+            self.flush_events();
+        }
+        !expired.is_empty()
+    }
+}
