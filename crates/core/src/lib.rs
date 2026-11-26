@@ -23,6 +23,7 @@
 pub mod brackets;
 pub mod clipboard;
 pub mod command;
+pub mod completion;
 pub mod config;
 pub mod diagnostics;
 pub mod disk;
@@ -40,6 +41,7 @@ pub mod project_search;
 pub mod recovery;
 pub mod search;
 pub mod session;
+pub mod snippet;
 mod ui_request;
 mod windows;
 

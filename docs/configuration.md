@@ -28,6 +28,7 @@ options, commentées, avec leur valeur par défaut. `config reload` l'applique s
 | `primary_selection` | `true`, `false` | `false` | Sélection primaire (Linux, X11 et Wayland) : le texte sélectionné y est copié, et le clic du milieu le colle. Sans effet sous Windows et macOS. |
 | `indent_style` | `"auto"`, `"spaces"`, `"tabs"` | `"auto"` | Indentation. `auto` : détectée dans chaque fichier existant (tabulations si la plupart des lignes indentées en commencent par une ; sinon espaces, de la largeur la plus fréquente entre deux niveaux) ; espaces pour un fichier sans indentation. |
 | `indent_width` | entier, de 1 à 16 | `4` | Largeur d'un niveau d'indentation, et largeur affichée d'une tabulation. |
+| `completion_auto` | `true`, `false` | `true` | Propositions de complétion dès la frappe d'un mot ; sinon seulement après un caractère qui les déclenche (`.`, `::`…) et avec `Ctrl+Espace`. |
 | `auto_close` | `true`, `false` | `true` | Paires fermées automatiquement : taper `(` insère `()` (devant une espace, une fin de ligne, une fermante ou une ponctuation), taper `)` devant un `)` passe par-dessus, retour arrière entre les deux les efface, et une sélection tapée `(` est entourée. Paires : `()`, `[]`, `{}`, `""`, plus `''` dans les langages de code sauf Rust (durées de vie), et ` `` ` en Markdown. Un guillemet ne se ferme pas juste après une lettre. |
 
 ### `[languages.<Nom>]`
@@ -213,6 +214,7 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `split right` | `Ctrl+\` | `Cmd+\` |
 | `split down` | `Ctrl+K Ctrl+\` | `Cmd+K Cmd+\` |
 | `explorer show` | `Ctrl+Maj+E` | `Cmd+Maj+E` |
+| `completion trigger` | `Ctrl+Espace` | `Ctrl+Espace` |
 | `diagnostic next` | `F8` | `F8` |
 | `diagnostic previous` | `Maj+F8` | `Maj+F8` |
 | `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |

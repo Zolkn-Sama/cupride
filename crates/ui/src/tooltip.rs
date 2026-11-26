@@ -122,6 +122,12 @@ impl Tooltip {
         self.area = Rect::new(x.round(), y.round(), width.round(), height.round());
     }
 
+    /// Place l'infobulle (déjà préparée) avec son coin haut gauche en (`x`, `y`).
+    pub fn move_to(&mut self, x: f32, y: f32) {
+        self.area.x = x.round();
+        self.area.y = y.round();
+    }
+
     /// Dessine l'infobulle dans `layer`.
     pub fn draw<'a>(&'a self, layer: &mut Layer<'a>, style: &Style, theme: &Theme) {
         let border = style.px(1.0).max(1.0);

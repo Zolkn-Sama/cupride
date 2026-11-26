@@ -16,8 +16,8 @@ use crate::editor::Editor;
 pub(crate) type Received = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// Lanceur de faux serveurs. Une notification `test/crash` fait « planter » le serveur ;
-/// `answers` donne la réponse à chaque méthode de requête (null sinon). `encoding` est
-/// l'encodage annoncé.
+/// `answers` donne la réponse à chaque méthode de requête (null sinon), et pour `initialize`
+/// les capacités ajoutées. `encoding` est l'encodage annoncé.
 pub(crate) fn launcher(
     received: Received,
     encoding: &'static str,
@@ -38,10 +38,20 @@ pub(crate) fn launcher(
                 match message {
                     Message::Request { id, method, params } => {
                         let result = if method == "initialize" {
-                            json!({ "capabilities": {
+                            // Capacités de base, complétées par la réponse prévue à `initialize`.
+                            let mut capabilities = json!({
                                 "positionEncoding": encoding,
                                 "textDocumentSync": 2,
-                            }})
+                            });
+                            if let Some((_, extra)) =
+                                answers.iter().find(|(m, _)| *m == "initialize")
+                                && let Some(extra) = extra.as_object()
+                            {
+                                for (k, v) in extra {
+                                    capabilities[k] = v.clone();
+                                }
+                            }
+                            json!({ "capabilities": capabilities })
                         } else {
                             answers
                                 .iter()

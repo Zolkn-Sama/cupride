@@ -1,0 +1,455 @@
+//! Fonctions des serveurs de langage pour l'éditeur : complétion (et les suivantes).
+//!
+//! Chaque fonction envoie sa requête sans attendre ; la réponse est traitée par
+//! [`Editor::poll_lsp`], qui vérifie qu'elle correspond encore à l'état de l'éditeur.
+
+use cupride_text::{Edit, EditKind, Selection, Selections, TextBuffer};
+use serde_json::{Value, json};
+
+use super::sync::{position_at, range_of};
+use super::{Pending, PositionEncoding, ServerKey, ServerState};
+use crate::command::CommandError;
+use crate::completion::{Completion, CompletionItem, is_word_char, replaced_range, word_start};
+use crate::editor::{DocumentId, Editor};
+use crate::snippet::{Snippet, SnippetSession};
+
+/// Serveur d'un document : sa clé, l'URI du document, l'encodage et les capacités.
+pub(crate) struct Target {
+    pub(crate) key: ServerKey,
+    pub(crate) uri: String,
+    pub(crate) encoding: PositionEncoding,
+    pub(crate) capabilities: Value,
+}
+
+impl Editor {
+    /// Serveur prêt du document `id`, après lui avoir annoncé les dernières modifications.
+    pub(crate) fn lsp_target(&mut self, id: DocumentId) -> Option<Target> {
+        self.sync_lsp();
+        let open = self.lsp.documents.get(&id)?;
+        let server = self.lsp.servers.get(&open.server)?;
+        (server.state == ServerState::Running).then(|| Target {
+            key: open.server.clone(),
+            uri: open.uri.clone(),
+            encoding: server.encoding,
+            capabilities: server.capabilities.clone(),
+        })
+    }
+
+    /// Erreur à afficher quand le document actif n'a pas de serveur prêt.
+    pub(crate) fn no_server_error(&self) -> CommandError {
+        let language = self.active_document().and_then(|d| d.language());
+        let starting = self.active_id().and_then(|id| {
+            let open = self.lsp.documents.get(&id)?;
+            let server = self.lsp.servers.get(&open.server)?;
+            Some(server.state == ServerState::Starting)
+        });
+        CommandError::Failed(match (starting, language) {
+            (Some(true), _) => "serveur de langage en cours de démarrage".to_owned(),
+            (_, Some(language)) => format!("aucun serveur de langage pour {language}"),
+            (_, None) => "langage du document inconnu : pas de serveur de langage".to_owned(),
+        })
+    }
+
+    /// Paramètres `textDocument` et `position` au curseur principal du document `id`.
+    pub(crate) fn position_params(&self, id: DocumentId, target: &Target) -> Option<Value> {
+        let document = self.document(id)?;
+        let head = document.selections().primary().head;
+        let position = position_at(document.buffer(), head)?.to_json(target.encoding);
+        Some(json!({ "textDocument": { "uri": target.uri }, "position": position }))
+    }
+
+    /// Envoie une requête au serveur `key`.
+    pub(crate) fn lsp_send(
+        &mut self,
+        key: &ServerKey,
+        method: &str,
+        params: Value,
+        pending: Pending,
+    ) -> bool {
+        self.lsp
+            .servers
+            .get_mut(key)
+            .is_some_and(|server| server.request(method, params, pending))
+    }
+
+    // --- Complétion ---
+
+    /// Propositions de complétion ouvertes.
+    pub fn completion(&self) -> Option<&Completion> {
+        self.completion.as_ref()
+    }
+
+    /// Demande des propositions au curseur du document actif. `trigger` : caractère qui les a
+    /// déclenchées ; `explicit` : demandées par l'utilisateur (une erreur est alors signalée
+    /// s'il n'y a pas de serveur).
+    pub(crate) fn request_completion(
+        &mut self,
+        trigger: Option<char>,
+        explicit: bool,
+    ) -> Result<(), CommandError> {
+        let Some(id) = self.active_id() else {
+            return Err(CommandError::NoActiveDocument);
+        };
+        let Some(target) = self.lsp_target(id) else {
+            return if explicit {
+                Err(self.no_server_error())
+            } else {
+                Ok(())
+            };
+        };
+        if target.capabilities["completionProvider"].is_null() {
+            return if explicit {
+                Err(CommandError::Failed(format!(
+                    "le serveur de langage {} ne propose pas de complétion",
+                    target.key.language
+                )))
+            } else {
+                Ok(())
+            };
+        }
+        let Some(mut params) = self.position_params(id, &target) else {
+            return Ok(());
+        };
+        params["context"] = match trigger {
+            Some(c) => json!({ "triggerKind": 2, "triggerCharacter": c.to_string() }),
+            None if self.completion.as_ref().is_some_and(|c| c.incomplete) => {
+                json!({ "triggerKind": 3 })
+            }
+            None => json!({ "triggerKind": 1 }),
+        };
+        self.completion_generation += 1;
+        let pending = Pending::Completion {
+            document: id,
+            generation: self.completion_generation,
+        };
+        self.lsp_send(&target.key, "textDocument/completion", params, pending);
+        Ok(())
+    }
+
+    /// Caractères qui déclenchent la complétion dans le document actif.
+    fn trigger_characters(&self) -> Vec<String> {
+        let Some(id) = self.active_id() else {
+            return Vec::new();
+        };
+        let Some(open) = self.lsp.documents.get(&id) else {
+            return Vec::new();
+        };
+        self.lsp
+            .servers
+            .get(&open.server)
+            .and_then(|s| {
+                s.capabilities["completionProvider"]["triggerCharacters"]
+                    .as_array()
+                    .cloned()
+            })
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|c| c.as_str().map(ToOwned::to_owned))
+            .collect()
+    }
+
+    /// Le caractère `typed` vient d'être tapé : la complétion est demandée si c'est un
+    /// caractère déclencheur, ou le début d'un mot (avec `[editor] completion_auto`).
+    pub(crate) fn completion_after_typing(&mut self, typed: char) {
+        let Some(document) = self.active_document() else {
+            return;
+        };
+        let head = document.selections().primary().head;
+        let buffer = document.buffer();
+        let line_start = buffer
+            .byte_to_line(head)
+            .and_then(|l| buffer.line_to_byte(l))
+            .unwrap_or(head);
+        let before = buffer.slice(line_start..head).unwrap_or_default();
+        let triggers = self.trigger_characters();
+        if triggers
+            .iter()
+            .any(|t| !t.is_empty() && before.ends_with(t.as_str()))
+        {
+            let _ = self.request_completion(Some(typed), false);
+            return;
+        }
+        let word = &before[word_start(&before)..];
+        let starts_word =
+            word.chars().count() == 1 && !word.starts_with(|c: char| c.is_ascii_digit());
+        if self.completion.is_none()
+            && is_word_char(typed)
+            && starts_word
+            && self.config().editor.completion_auto
+        {
+            let _ = self.request_completion(None, false);
+        }
+    }
+
+    /// Réponse à une demande de propositions.
+    pub(crate) fn completion_answer(
+        &mut self,
+        server: &ServerKey,
+        document: DocumentId,
+        generation: u64,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.completion_generation || self.active_id() != Some(document) {
+            return;
+        }
+        let Ok(value) = result else {
+            return;
+        };
+        let (list, incomplete) = match &value {
+            Value::Array(items) => (items.clone(), false),
+            Value::Object(_) => (
+                value["items"].as_array().cloned().unwrap_or_default(),
+                value["isIncomplete"].as_bool().unwrap_or(false),
+            ),
+            _ => (Vec::new(), false),
+        };
+        let items: Vec<CompletionItem> = list.iter().filter_map(CompletionItem::from_lsp).collect();
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let Some(doc) = self.document(document) else {
+            return;
+        };
+        let buffer = doc.buffer();
+        let head = doc.selections().primary().head;
+        let line_start = buffer
+            .byte_to_line(head)
+            .and_then(|l| buffer.line_to_byte(l))
+            .unwrap_or(head);
+        let before = buffer.slice(line_start..head).unwrap_or_default();
+        // Début du mot : celui de la plage du serveur s'il en donne une, sinon celui du texte.
+        let start = items
+            .iter()
+            .find_map(|i| i.range.as_ref())
+            .and_then(|r| range_of(buffer, r, encoding))
+            .map(|r| r.start)
+            .filter(|s| *s <= head && *s >= line_start)
+            .unwrap_or(line_start + word_start(&before));
+        let filter = buffer.slice(start..head).unwrap_or_default();
+        if items.is_empty() {
+            self.completion = None;
+            return;
+        }
+        let mut completion = Completion {
+            document,
+            server: server.clone(),
+            encoding,
+            start,
+            items,
+            filtered: Vec::new(),
+            selected: 0,
+            filter: String::new(),
+            incomplete,
+        };
+        completion.refilter(&filter);
+        self.completion = (!completion.filtered.is_empty()).then_some(completion);
+        self.resolve_selected_completion();
+    }
+
+    /// Les propositions suivent la frappe : refiltrées, ou fermées si le curseur a quitté le mot.
+    /// Un snippet dont le curseur a quitté les zones est fini.
+    pub(crate) fn refresh_completion(&mut self) {
+        if let Some(id) = self.active_id()
+            && let Some(document) = self.document_mut(id)
+            && let Some(snippet) = &document.snippet
+        {
+            let head = document.selections().primary().head;
+            if !snippet.contains(head) {
+                document.snippet = None;
+            }
+        }
+        let Some(completion) = &self.completion else {
+            return;
+        };
+        let valid = self.active_id() == Some(completion.document);
+        let filter = valid
+            .then(|| self.document(completion.document))
+            .flatten()
+            .and_then(|document| {
+                let head = document.selections().primary().head;
+                (head >= completion.start)
+                    .then(|| document.buffer().slice(completion.start..head).ok())
+                    .flatten()
+            })
+            .filter(|f| f.chars().all(is_word_char));
+        let Some(filter) = filter else {
+            self.completion = None;
+            return;
+        };
+        if filter == completion.filter {
+            return;
+        }
+        let incomplete = completion.incomplete;
+        if let Some(completion) = &mut self.completion {
+            completion.refilter(&filter);
+            if completion.filtered.is_empty() && !incomplete {
+                self.completion = None;
+            }
+        }
+        if incomplete {
+            let _ = self.request_completion(None, false);
+        }
+        self.resolve_selected_completion();
+    }
+
+    /// Demande la documentation de la proposition choisie, si le serveur ne l'a pas donnée.
+    pub(crate) fn resolve_selected_completion(&mut self) {
+        let Some(completion) = &self.completion else {
+            return;
+        };
+        let Some(index) = completion.selected_index() else {
+            return;
+        };
+        let item = &completion.items[index];
+        if item.resolved || (item.documentation.is_some() && item.detail.is_some()) {
+            return;
+        }
+        let key = completion.server.clone();
+        let resolvable = self.lsp.servers.get(&key).is_some_and(|s| {
+            s.capabilities["completionProvider"]["resolveProvider"].as_bool() == Some(true)
+        });
+        let raw = item.raw.clone();
+        if let Some(completion) = &mut self.completion {
+            completion.items[index].resolved = true;
+        }
+        if resolvable {
+            let pending = Pending::CompletionResolve {
+                generation: self.completion_generation,
+                index,
+            };
+            self.lsp_send(&key, "completionItem/resolve", raw, pending);
+        }
+    }
+
+    /// Choisit la proposition `delta` rangs plus loin.
+    pub(crate) fn move_completion(&mut self, delta: isize) {
+        if let Some(completion) = &mut self.completion {
+            completion.move_selection(delta);
+        }
+        self.resolve_selected_completion();
+    }
+
+    /// Insère la proposition choisie (ou celle de rang `index` parmi celles affichées) : son
+    /// texte remplace le mot tapé, ses autres modifications (imports…) sont faites, et un
+    /// snippet place le curseur dans sa première zone.
+    pub(crate) fn accept_completion(&mut self, index: Option<usize>) -> Result<bool, CommandError> {
+        let Some(completion) = self.completion.take() else {
+            return Ok(false);
+        };
+        let shown = index.unwrap_or(completion.selected);
+        let Some(&item_index) = completion.filtered.get(shown) else {
+            return Ok(false);
+        };
+        let item = completion.items[item_index].clone();
+        let Some(document) = self.document_mut(completion.document) else {
+            return Ok(false);
+        };
+        let buffer = document.buffer();
+        let head = document.selections().primary().head;
+        let main = replaced_range(buffer, &item, completion.start, head, completion.encoding);
+        let snippet = if item.snippet {
+            Snippet::parse(&item.insert_text)
+        } else {
+            Snippet {
+                text: item.insert_text.clone(),
+                stops: Default::default(),
+            }
+        };
+        // Toutes les modifications, en positions actuelles ; appliquées de la fin vers le début.
+        let mut edits: Vec<(std::ops::Range<usize>, String, bool)> =
+            vec![(main.clone(), snippet.text.clone(), true)];
+        for edit in &item.additional_edits {
+            if let Some(range) = range_of(buffer, &edit["range"], completion.encoding)
+                && (range.end <= main.start || range.start >= main.end)
+            {
+                edits.push((
+                    range,
+                    edit["newText"].as_str().unwrap_or_default().to_owned(),
+                    false,
+                ));
+            }
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0.start));
+        // Début du texte inséré, une fois les modifications d'avant lui faites.
+        let shift: isize = edits
+            .iter()
+            .filter(|(r, _, main)| !main && r.end <= main_start(&edits))
+            .map(|(r, text, _)| text.len() as isize - r.len() as isize)
+            .sum();
+        let inserted_at = main.start.saturating_add_signed(shift);
+        document.transact(EditKind::Other, |buffer, tx| {
+            for (range, text, _) in &edits {
+                let edit = Edit::replace(buffer, range.clone(), text)?;
+                tx.apply(buffer, edit)?;
+            }
+            Ok(())
+        })?;
+        let stops: Vec<Vec<std::ops::Range<usize>>> = snippet
+            .ordered_stops()
+            .into_iter()
+            .map(|ranges| {
+                ranges
+                    .into_iter()
+                    .map(|r| r.start + inserted_at..r.end + inserted_at)
+                    .collect()
+            })
+            .collect();
+        let first = stops.first().cloned().unwrap_or_default();
+        let selections = Selections::from_vec(
+            first
+                .iter()
+                .map(|r| Selection::new(r.start, r.end))
+                .collect(),
+            0,
+        )
+        .unwrap_or_else(|| Selections::cursor(inserted_at + snippet.text.len()));
+        document.set_selections(selections);
+        document.snippet = (stops.len() > 1).then_some(SnippetSession { stops, index: 0 });
+        Ok(true)
+    }
+
+    /// Passe à la zone suivante (`forward`) ou précédente du snippet en cours. Renvoie `false`
+    /// s'il n'y en a pas.
+    pub(crate) fn snippet_step(&mut self, forward: bool) -> bool {
+        let Some(id) = self.active_id() else {
+            return false;
+        };
+        let Some(document) = self.document_mut(id) else {
+            return false;
+        };
+        let Some(mut snippet) = document.snippet.take() else {
+            return false;
+        };
+        if forward {
+            snippet.index += 1;
+        } else {
+            snippet.index = snippet.index.saturating_sub(1);
+        }
+        let ranges = snippet.current().to_vec();
+        if let Some(selections) = Selections::from_vec(
+            ranges
+                .iter()
+                .map(|r| Selection::new(r.start, r.end))
+                .collect(),
+            0,
+        ) {
+            document.set_selections(selections);
+        }
+        // La dernière zone (la fin) atteinte : le snippet est fini.
+        if !snippet.is_last() {
+            document.snippet = Some(snippet);
+        }
+        true
+    }
+}
+
+/// Début de la modification principale.
+fn main_start(edits: &[(std::ops::Range<usize>, String, bool)]) -> usize {
+    edits
+        .iter()
+        .find(|(_, _, main)| *main)
+        .map_or(0, |(r, _, _)| r.start)
+}

@@ -51,6 +51,10 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # entourée.
 # auto_close = true
 
+# Complétion proposée dès la frappe d'un mot ; sinon seulement après les caractères qui la
+# déclenchent (« . », « :: »…) et avec Ctrl+Espace.
+# completion_auto = true
+
 [font]
 # Famille de police : "monospace" (police à chasse fixe du système) ou un nom de famille
 # installée, par exemple "JetBrains Mono" ou "Fira Code" (ligatures).
@@ -198,6 +202,9 @@ pub struct EditorConfig {
     pub indent_width: usize,
     /// Paires (parenthèses, guillemets…) fermées automatiquement.
     pub auto_close: bool,
+    /// Complétion proposée pendant la frappe d'un mot (sinon : caractères déclencheurs et
+    /// Ctrl+Espace).
+    pub completion_auto: bool,
 }
 
 impl Default for EditorConfig {
@@ -209,6 +216,7 @@ impl Default for EditorConfig {
             indent_style: crate::indent::IndentStyle::Auto,
             indent_width: 4,
             auto_close: true,
+            completion_auto: true,
         }
     }
 }
@@ -556,6 +564,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 12] = [
             "indent_style",
             "indent_width",
             "auto_close",
+            "completion_auto",
         ],
     ),
     ("languages", &[]),

@@ -311,6 +311,30 @@ la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `ex
 | `lsp restart [langage]` | Relance les serveurs du langage du document actif (ou du langage donné) ; ses documents lui sont réannoncés. |
 | `lsp trace [on\|off\|toggle]` | Journal du trafic avec les serveurs, dans le journal de CuprIDE (cible `cupride_lsp::trafic`). Aussi : `[lsp] trace`. |
 
+## `completion` — complétion
+
+Les propositions du serveur de langage s'ouvrent sous le mot : à la frappe d'un mot (option
+`[editor] completion_auto`), après un caractère qui les déclenche (`.`, `->`, `::`… selon le
+serveur), ou avec `Ctrl+Espace`. La requête part sans attendre : la frappe n'est jamais
+ralentie, et les propositions s'affichent quand elles arrivent. Pendant la frappe, elles sont
+filtrées sur place (recherche floue, la casse exacte d'abord), sans redemander au serveur. La
+documentation de la proposition choisie s'affiche à côté.
+
+Tant qu'elles sont ouvertes : `↑` et `↓` (pages : `Page préc.` et `Page suiv.`) changent de
+proposition, `Entrée` ou `Tab` l'insère (avec ses imports éventuels), `Échap` les ferme ; un clic
+insère une proposition. Un snippet inséré place le curseur dans sa première zone à remplir
+(plusieurs curseurs pour une zone répétée) ; `Tab` passe à la suivante, `Maj+Tab` revient à la
+précédente, et le snippet finit à sa dernière zone ou quand le curseur en sort.
+
+| Commande | Description |
+|---|---|
+| `completion trigger` | Demande des propositions au curseur (`Ctrl+Espace`). |
+| `completion accept [--index N]` | Insère la proposition choisie, ou celle de rang `N`. |
+| `completion next`, `completion previous` | Choisit la proposition suivante ou précédente. |
+| `completion cancel` | Ferme les propositions. |
+| `completion list` | Propositions affichées, la choisie marquée d'un `>`. |
+| `snippet next`, `snippet previous` | Zone suivante ou précédente du snippet inséré. |
+
 ## `diagnostic` — erreurs et avertissements
 
 Les diagnostics des serveurs de langage s'affichent pendant la frappe : plage soulignée de la

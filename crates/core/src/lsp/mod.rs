@@ -6,6 +6,7 @@
 //! réveillée. Les documents ouverts sont annoncés aux serveurs après chaque commande
 //! ([`crate::Editor::flush_events`]).
 
+pub(crate) mod features;
 pub mod servers;
 pub mod sync;
 pub mod uri;
@@ -84,6 +85,13 @@ impl std::fmt::Display for ServerState {
 pub(crate) enum Pending {
     /// `shutdown`, à l'arrêt.
     Shutdown,
+    /// Propositions de complétion pour le document, demande numéro `generation`.
+    Completion {
+        document: DocumentId,
+        generation: u64,
+    },
+    /// Détails de la proposition `index` des propositions numéro `generation`.
+    CompletionResolve { generation: u64, index: usize },
 }
 
 /// Réponse à une requête, à traiter par l'éditeur.

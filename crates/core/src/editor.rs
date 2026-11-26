@@ -86,6 +86,10 @@ pub struct Editor {
     pub(crate) lsp: crate::lsp::Lsp,
     /// Diagnostics des serveurs, par fichier.
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
+    /// Propositions de complétion ouvertes.
+    pub(crate) completion: Option<crate::completion::Completion>,
+    /// Numéro de la dernière demande de complétion : les réponses plus anciennes sont ignorées.
+    pub(crate) completion_generation: u64,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
     last_copy: Option<LastCopy>,
     /// Zoom de l'interface (1 : taille normale), multiplié par l'échelle de l'écran.
@@ -175,6 +179,8 @@ impl Editor {
             syntax_waker: None,
             lsp: crate::lsp::Lsp::default(),
             diagnostics: crate::diagnostics::Diagnostics::default(),
+            completion: None,
+            completion_generation: 0,
             last_copy: None,
             zoom: 1.0,
             wrap_override: None,
@@ -428,6 +434,7 @@ impl Editor {
         for event in events {
             self.events.publish(event);
         }
+        self.refresh_completion();
         self.sync_lsp();
     }
 
@@ -582,8 +589,21 @@ impl Editor {
 
     /// Réponse d'un serveur à une requête de l'éditeur.
     fn lsp_answer(&mut self, answer: crate::lsp::Answer) {
+        use crate::lsp::Pending;
         match answer.pending {
-            crate::lsp::Pending::Shutdown => {}
+            Pending::Shutdown => {}
+            Pending::Completion {
+                document,
+                generation,
+            } => self.completion_answer(&answer.server, document, generation, answer.result),
+            Pending::CompletionResolve { generation, index } => {
+                if let (Some(completion), Ok(value)) = (&mut self.completion, &answer.result)
+                    && generation == self.completion_generation
+                    && let Some(item) = completion.items.get_mut(index)
+                {
+                    item.resolve(value);
+                }
+            }
         }
     }
 
