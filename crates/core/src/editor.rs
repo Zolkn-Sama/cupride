@@ -84,6 +84,8 @@ pub struct Editor {
     syntax_waker: Option<cupride_syntax::Waker>,
     /// Serveurs de langage.
     pub(crate) lsp: crate::lsp::Lsp,
+    /// Diagnostics des serveurs, par fichier.
+    pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
     last_copy: Option<LastCopy>,
     /// Zoom de l'interface (1 : taille normale), multiplié par l'échelle de l'écran.
@@ -143,10 +145,15 @@ impl Editor {
             workspace: Workspace::new(),
             panel_documents: BTreeMap::new(),
             panel_scrolls: BTreeMap::new(),
-            panel_kinds: [PanelKind::EDITOR, PanelKind::EXPLORER, PanelKind::SEARCH]
-                .into_iter()
-                .map(ToOwned::to_owned)
-                .collect(),
+            panel_kinds: [
+                PanelKind::EDITOR,
+                PanelKind::EXPLORER,
+                PanelKind::SEARCH,
+                PanelKind::DIAGNOSTICS,
+            ]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect(),
             commands: CommandRegistry::new(),
             keymap: Keymap::new(),
             config: Config::default(),
@@ -167,6 +174,7 @@ impl Editor {
             })),
             syntax_waker: None,
             lsp: crate::lsp::Lsp::default(),
+            diagnostics: crate::diagnostics::Diagnostics::default(),
             last_copy: None,
             zoom: 1.0,
             wrap_override: None,
@@ -580,14 +588,116 @@ impl Editor {
     }
 
     /// Notification d'un serveur (diagnostics…).
-    fn lsp_notification(
+    pub(crate) fn lsp_notification(
         &mut self,
         server: &crate::lsp::ServerKey,
         method: &str,
         params: serde_json::Value,
     ) {
-        let _ = (server, params);
-        tracing::debug!(méthode = method, "notification de serveur ignorée");
+        match method {
+            "textDocument/publishDiagnostics" => {
+                let Some(path) = params["uri"]
+                    .as_str()
+                    .and_then(crate::lsp::uri::uri_to_path)
+                else {
+                    return;
+                };
+                let encoding = self
+                    .lsp
+                    .servers
+                    .get(server)
+                    .map(|s| s.encoding)
+                    .unwrap_or_default();
+                let diagnostics = params["diagnostics"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|d| crate::diagnostics::Diagnostic::from_lsp(d, encoding))
+                    .collect();
+                // Même fichier sous un autre chemin (lien) : celui du document ouvert.
+                let path = self
+                    .find_by_path(&path)
+                    .and_then(|id| self.documents.get(id))
+                    .and_then(|d| d.path().map(ToOwned::to_owned))
+                    .unwrap_or(path);
+                self.diagnostics.set(path, diagnostics);
+            }
+            _ => tracing::debug!(méthode = method, "notification de serveur ignorée"),
+        }
+    }
+
+    /// Remplace les diagnostics du fichier `path` (comme le fait un serveur de langage).
+    pub fn set_diagnostics(
+        &mut self,
+        path: std::path::PathBuf,
+        diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    ) {
+        self.diagnostics.set(path, diagnostics);
+    }
+
+    /// Diagnostics des serveurs de langage.
+    pub fn diagnostics(&self) -> &crate::diagnostics::Diagnostics {
+        &self.diagnostics
+    }
+
+    /// Liste d'emplacements du panneau `kind` (`diagnostics`, `references`…), s'il y en a une.
+    pub fn location_list(&self, kind: &str) -> Option<crate::diagnostics::LocationList> {
+        match kind {
+            crate::layout::PanelKind::DIAGNOSTICS => Some(self.diagnostics_list()),
+            _ => None,
+        }
+    }
+
+    /// Diagnostics du projet, en liste d'emplacements.
+    fn diagnostics_list(&self) -> crate::diagnostics::LocationList {
+        use crate::diagnostics::{Location, LocationFile, LocationList, char_column};
+
+        let mut files = Vec::new();
+        for (path, diagnostics) in self.diagnostics.iter() {
+            let document = self
+                .find_by_path(path)
+                .and_then(|id| self.documents.get(id));
+            let items = diagnostics
+                .iter()
+                .map(|d| {
+                    // Colonne exacte si le document est ouvert, sinon celle du serveur.
+                    let column = document
+                        .and_then(|doc| {
+                            Some(char_column(doc.buffer(), d.byte_range(doc.buffer())?.start))
+                        })
+                        .unwrap_or_else(|| {
+                            d.range["start"]["character"].as_u64().unwrap_or(0) as usize + 1
+                        });
+                    Location {
+                        line: d.line + 1,
+                        column,
+                        text: d.label(),
+                        severity: Some(d.severity),
+                    }
+                })
+                .collect();
+            files.push(LocationFile {
+                path: path.to_owned(),
+                items,
+            });
+        }
+        let (errors, warnings, others) = self.diagnostics.counts();
+        let plural = |n: usize| if n > 1 { "s" } else { "" };
+        let title = if errors + warnings + others == 0 {
+            "Aucun diagnostic".to_owned()
+        } else {
+            format!(
+                "{errors} erreur{}, {warnings} avertissement{}, {others} autre{}",
+                plural(errors),
+                plural(warnings),
+                plural(others)
+            )
+        };
+        LocationList {
+            title,
+            files,
+            generation: self.diagnostics.generation(),
+        }
     }
 
     /// Arrête proprement les serveurs de langage (à la fermeture de l'application), en

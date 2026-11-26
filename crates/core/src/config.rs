@@ -103,8 +103,8 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # (modifications non enregistrées), "keys" (séquence de touches en cours), "selections" (nombre
 # de curseurs), "position" (ligne et colonne), "indent" (tabulations ou espaces), "line_ending",
 # "encoding", "language".
-# left = ["file", "modified", "keys"]
-# right = ["selections", "position", "indent", "line_ending", "encoding", "language"]
+# left = ["file", "modified", "keys", "diagnostic"]
+# right = ["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]
 
 [tabs]
 # Onglet d'aperçu : un fichier ouvert depuis l'ouverture rapide ou l'explorateur remplace l'onglet
@@ -348,8 +348,9 @@ impl Default for StatusBarConfig {
     fn default() -> Self {
         let names = |items: &[&str]| items.iter().map(|s| (*s).to_owned()).collect();
         Self {
-            left: names(&["file", "modified", "keys"]),
+            left: names(&["file", "modified", "keys", "diagnostic"]),
             right: names(&[
+                "diagnostics",
                 "selections",
                 "position",
                 "indent",

@@ -4,6 +4,7 @@
 //!   Chaque document affiché l'est dans un panneau ; le panneau actif décide du document actif
 //!   ([`NewPanel`] : où placer un nouveau panneau).
 //! - [`brackets`] : parenthèse correspondante, paires fermées automatiquement.
+//! - [`diagnostics`] : diagnostics des serveurs de langage, listes d'emplacements.
 //! - [`clipboard`] : presse-papiers, fourni par l'application (mémoire par défaut).
 //! - [`command`] : registre unique des commandes, utilisé par toutes les sources d'actions.
 //! - [`config`] : configuration TOML de l'utilisateur.
@@ -23,6 +24,7 @@ pub mod brackets;
 pub mod clipboard;
 pub mod command;
 pub mod config;
+pub mod diagnostics;
 pub mod disk;
 mod document;
 mod editor;

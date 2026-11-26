@@ -91,14 +91,15 @@ L'historique se consulte avec `notifications list`.
 
 | Option | Valeurs | Défaut | Effet |
 |---|---|---|---|
-| `left` | liste d'éléments | `["file", "modified", "keys"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
-| `right` | liste d'éléments | `["selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
+| `left` | liste d'éléments | `["file", "modified", "keys", "diagnostic"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
+| `right` | liste d'éléments | `["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
 
 Éléments : `file` (nom du fichier), `modified` (● si modifié), `keys` (séquence de touches en
 cours, `ctrl+k …`), `selections` (nombre de curseurs, s'il y en a plusieurs), `position` (ligne et
 colonne, en caractères affichés, et taille de la sélection), `indent` (`Espaces : 4`,
 `Tabulations : 4`), `line_ending` (`LF`, `CRLF`),
-`encoding` (`UTF-8`, `UTF-8 BOM`), `language` (d'après l'extension). Un nom inconnu est signalé
+`encoding` (`UTF-8`, `UTF-8 BOM`), `language` (d'après l'extension), `diagnostic` (message du
+diagnostic sous le curseur), `diagnostics` (erreurs et avertissements du projet : `✖ 2 ⚠ 1`). Un nom inconnu est signalé
 et ignoré. Les plugins pourront ajouter leurs propres éléments.
 
 ### `[tabs]`
@@ -212,6 +213,9 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `split right` | `Ctrl+\` | `Cmd+\` |
 | `split down` | `Ctrl+K Ctrl+\` | `Cmd+K Cmd+\` |
 | `explorer show` | `Ctrl+Maj+E` | `Cmd+Maj+E` |
+| `diagnostic next` | `F8` | `F8` |
+| `diagnostic previous` | `Maj+F8` | `Maj+F8` |
+| `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |
 | `ui outline` | `Ctrl+Maj+O` | `Cmd+Maj+O` |
 | `ui find` | `Ctrl+F` | `Cmd+F` |
 | `ui replace` | `Ctrl+H` | `Option+Cmd+F` |
@@ -382,8 +386,8 @@ Les fichiers des thèmes intégrés servent d'exemples complets :
 # (modifications non enregistrées), "keys" (séquence de touches en cours), "selections" (nombre
 # de curseurs), "position" (ligne et colonne), "indent" (tabulations ou espaces), "line_ending",
 # "encoding", "language".
-# left = ["file", "modified", "keys"]
-# right = ["selections", "position", "indent", "line_ending", "encoding", "language"]
+# left = ["file", "modified", "keys", "diagnostic"]
+# right = ["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]
 
 [tabs]
 # Onglet d'aperçu : un fichier ouvert depuis l'ouverture rapide ou l'explorateur remplace l'onglet

@@ -45,6 +45,7 @@ mod gutter;
 mod history;
 mod label;
 pub mod layout;
+mod locations_view;
 mod mouse;
 mod panels;
 mod picker;
@@ -55,6 +56,7 @@ mod style;
 mod text_input;
 mod theme;
 mod toasts;
+mod tooltip;
 pub mod wrap;
 
 pub use blink::{BLINK_IDLE_STOP, CursorBlink};
@@ -67,6 +69,7 @@ pub use fuzzy::{Found, Fuzzy};
 pub use gutter::GutterMarker;
 pub use history::{CommandHistory, HISTORY_LIMIT};
 pub use label::Label;
+pub use locations_view::{LocationsView, severity_color};
 pub use mouse::{ClickCounter, ClickModifiers, MULTI_CLICK_DELAY, MouseSelection};
 pub use panels::{
     PanelContext, PanelView, PanelViews, Tab, ViewAction, ViewFactory, ViewRegistry, Zone,
@@ -79,3 +82,4 @@ pub use style::Style;
 pub use text_input::{InputEvent, TextInput};
 pub use theme::{DEFAULT_THEME, ParsedTheme, SyntaxColors, Theme, Themes};
 pub use toasts::{MAX_TOASTS, Toasts};
+pub use tooltip::{Tooltip, TooltipLine};

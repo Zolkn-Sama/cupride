@@ -559,3 +559,95 @@ fn repliage() {
     let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
     save_png("repliage", (width, height), &pixels);
 }
+
+/// Diagnostics soulignés, marqueurs dans la gouttière, infobulle.
+#[test]
+fn diagnostics() {
+    use cupride_core::diagnostics::Diagnostic;
+    use cupride_core::lsp::PositionEncoding;
+    use cupride_ui::{PanelContext, PanelView, Tooltip, TooltipLine};
+
+    let gpu = match Gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            eprintln!("test ignoré, pas de GPU : {error}");
+            return;
+        }
+    };
+    let (width, height) = (560_u32, 200_u32);
+    let target = OffscreenTarget::new(&gpu, width, height);
+    let mut renderer = Renderer::new(&gpu, OFFSCREEN_FORMAT);
+    let mut text = TextSystem::new();
+    let dir = tempfile::tempdir().expect("dossier temporaire");
+    let path = dir.path().join("main.c");
+    std::fs::write(
+        &path,
+        "int main(void) {\n    int inutile;\n    return x;\n}\n",
+    )
+    .expect("fichier");
+    let mut editor = Editor::new();
+    editor.lsp_mut().set_launcher(Box::new(|_, _, _, _| {
+        Err(std::io::Error::other("pas de serveur dans ce test"))
+    }));
+    let id = editor.open(&path).expect("ouverture");
+    let path = editor
+        .document(id)
+        .and_then(|d| d.path())
+        .expect("chemin")
+        .to_owned();
+    let diagnostic = |line: u64, start: u64, end: u64, severity: u64, message: &str| {
+        Diagnostic::from_lsp(
+            &serde_json::json!({
+                "range": {"start": {"line": line, "character": start}, "end": {"line": line, "character": end}},
+                "severity": severity, "message": message, "source": "clang",
+            }),
+            PositionEncoding::Utf16,
+        )
+        .expect("diagnostic")
+    };
+    editor.set_diagnostics(
+        path,
+        vec![
+            diagnostic(1, 8, 15, 2, "variable 'inutile' inutilisée"),
+            diagnostic(2, 11, 12, 1, "identifiant 'x' non déclaré"),
+        ],
+    );
+    let panel = editor.active_panel().expect("panneau");
+    let theme = Theme::default();
+    let mut view = EditorView::for_panel(panel, ViewSettings::default(), 1.0);
+    view.set_bounds(Rect::new(0.0, 0.0, width as f32, height as f32));
+    let cx = PanelContext {
+        editor: &editor,
+        panel,
+        theme: &theme,
+        focused: true,
+        cursors_visible: true,
+    };
+    PanelView::prepare(&mut view, &mut text, &cx);
+    assert_eq!(view.underlines().len(), 2);
+    let document = editor.document(id).expect("document");
+    let anchor = view
+        .offset_rect(document.buffer(), 46)
+        .expect("position affichée");
+    let mut tooltip = Tooltip::new(
+        vec![TooltipLine {
+            text: "erreur : identifiant 'x' non déclaré (clang)".to_owned(),
+            color: Some(theme.error),
+        }],
+        anchor,
+    );
+    let style = view.style();
+    tooltip.prepare(
+        &mut text,
+        &style,
+        Rect::new(0.0, 0.0, width as f32, height as f32),
+    );
+    let mut frame = cupride_render::Frame::new(theme.background);
+    PanelView::draw(&view, frame.base(), &cx);
+    tooltip.draw(frame.push_layer(), &style, &theme);
+    renderer
+        .render(&gpu, &mut text, &target.view, target.size(), &frame)
+        .expect("rendu");
+    let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
+    save_png("diagnostics", (width, height), &pixels);
+}
