@@ -210,6 +210,8 @@ pub struct Document {
     /// Modifications à annoncer aux serveurs de langage depuis la dernière annonce, ou `None` si
     /// le texte complet doit être renvoyé (rechargement, trop de modifications, pas suivi).
     lsp_changes: Option<Vec<crate::lsp::sync::TextChange>>,
+    /// Snippet inséré dont les zones restent à parcourir (Tab).
+    pub(crate) snippet: Option<crate::snippet::SnippetSession>,
 }
 
 impl Default for Document {
@@ -250,6 +252,7 @@ impl Document {
             folds: Vec::new(),
             hidden: Vec::new(),
             lsp_changes: None,
+            snippet: None,
         }
     }
 
@@ -769,6 +772,9 @@ impl Document {
             selections.map_all(edits);
         }
         self.map_folds(edits);
+        if let Some(snippet) = &mut self.snippet {
+            snippet.map(edits);
+        }
         if self.lsp_changes.is_some() && !edits.is_empty() {
             let changes = crate::lsp::sync::text_changes(&mut self.buffer, edits);
             match (changes, &mut self.lsp_changes) {

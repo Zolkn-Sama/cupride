@@ -116,6 +116,17 @@ fn plan(buffer: &Rope, selection: Selection, c: char, pairs: &[(char, char)]) ->
 
 /// `edit type`.
 fn type_text(editor: &mut Editor, args: &clap::ArgMatches) -> CommandResult {
+    let output = type_chars(editor, args)?;
+    let text: &String = args.get_one("texte").expect("argument requis");
+    let mut chars = text.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        editor.completion_after_typing(c);
+    }
+    Ok(output)
+}
+
+/// Insère le texte tapé, avec les paires.
+fn type_chars(editor: &mut Editor, args: &clap::ArgMatches) -> CommandResult {
     let text: &String = args.get_one("texte").expect("argument requis");
     let language = editor.active_document().and_then(|d| d.language());
     let pairs = active_pairs(editor, language);

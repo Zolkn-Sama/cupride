@@ -182,6 +182,8 @@ pub(crate) struct App {
     completion: Option<CompletionCycle>,
     /// Sélecteur ouvert (palette de commandes…).
     picker: Option<(PickerKind, Picker)>,
+    /// Fenêtre des propositions de complétion, si elle est affichée.
+    completion_popup: Option<cupride_ui::CompletionPopup>,
     /// Infobulle du survol, et ce qu'elle montre.
     tooltip: Option<cupride_ui::Tooltip>,
     hover_key: Option<hover::HoverKey>,
@@ -295,6 +297,7 @@ impl App {
             completion: None,
             tooltip: None,
             hover_key: None,
+            completion_popup: None,
             picker: None,
             find: None,
             search: SearchWorker::default(),
@@ -621,6 +624,19 @@ impl App {
     fn mouse_pressed(&mut self) {
         self.hide_hover();
         let (x, y) = self.mouse_position;
+        // Clic sur une proposition de complétion : elle est insérée.
+        let style = self.windows.get(&self.current).map(|s| s.views.style());
+        if let (Some(popup), Some(style)) = (&self.completion_popup, style)
+            && popup.area().contains(x, y)
+        {
+            if let Some(index) = popup.item_at(x, y, &style) {
+                self.execute(
+                    &format!("completion accept --index {index}"),
+                    Instant::now(),
+                );
+            }
+            return;
+        }
         // Un clic sur une notification la retire.
         if self.toasts.dismiss_at(x, y) {
             self.request_redraw();
@@ -1557,6 +1573,25 @@ impl App {
         }
         if let Some((_, picker)) = self.picker.as_ref().filter(|_| current) {
             picker.draw(scene.push_layer(), &style, &self.theme, blink_on);
+        }
+        // Propositions de complétion, sous le mot complété.
+        let completion_anchor = self
+            .editor
+            .completion()
+            .zip(self.editor.active_document())
+            .and_then(|(c, document)| {
+                let view = state.editor_view(panel)?;
+                Some((c, view.offset_rect(document.buffer(), c.start())?))
+            });
+        match completion_anchor.filter(|_| current) {
+            Some((completion, anchor)) => {
+                let popup = self.completion_popup.get_or_insert_with(Default::default);
+                popup.prepare(&mut self.text, &style, completion, anchor, parts[0]);
+            }
+            None => self.completion_popup = None,
+        }
+        if let Some(popup) = self.completion_popup.as_ref().filter(|_| current) {
+            popup.draw(scene.push_layer(), &style, &self.theme);
         }
         if let Some(tooltip) = self.tooltip.as_mut().filter(|_| current) {
             tooltip.prepare(&mut self.text, &style, parts[0]);

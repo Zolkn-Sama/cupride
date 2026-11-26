@@ -651,3 +651,60 @@ fn diagnostics() {
     let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
     save_png("diagnostics", (width, height), &pixels);
 }
+
+/// Fenêtre des propositions de complétion, avec la documentation de la proposition choisie.
+#[test]
+fn completion() {
+    use cupride_core::completion::Completion;
+    use cupride_ui::CompletionPopup;
+
+    let gpu = match Gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            eprintln!("test ignoré, pas de GPU : {error}");
+            return;
+        }
+    };
+    let (width, height) = (640_u32, 260_u32);
+    let target = OffscreenTarget::new(&gpu, width, height);
+    let mut renderer = Renderer::new(&gpu, OFFSCREEN_FORMAT);
+    let mut text = TextSystem::new();
+    let mut document = Document::from_text("int main(void) {\n    pr\n}\n");
+    document.set_selections(Selections::cursor(23));
+    let theme = Theme::default();
+    let mut view = EditorView::new(ViewSettings::default(), 1.0);
+    view.set_bounds(Rect::new(0.0, 0.0, width as f32, height as f32));
+    view.prepare(&mut text, &document);
+    let items = serde_json::json!([
+        {"label": "printf", "kind": 3, "detail": "int printf(const char *restrict format, ...)",
+         "documentation": {"kind": "markdown", "value": "Écrit une sortie formatée\nsur stdout."}},
+        {"label": "puts", "kind": 3},
+        {"label": "perror", "kind": 3},
+        {"label": "PRIu64", "kind": 21},
+    ]);
+    let completion = Completion::from_lsp_items(
+        Default::default(),
+        21,
+        items.as_array().expect("liste"),
+        "pr",
+    );
+    let anchor = view
+        .offset_rect(document.buffer(), 21)
+        .expect("position affichée");
+    let style = view.style();
+    let mut popup = CompletionPopup::default();
+    popup.prepare(
+        &mut text,
+        &style,
+        &completion,
+        anchor,
+        Rect::new(0.0, 0.0, width as f32, height as f32),
+    );
+    let mut frame = view.frame(&theme, &document, true);
+    popup.draw(frame.push_layer(), &style, &theme);
+    renderer
+        .render(&gpu, &mut text, &target.view, target.size(), &frame)
+        .expect("rendu");
+    let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
+    save_png("completion", (width, height), &pixels);
+}

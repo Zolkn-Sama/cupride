@@ -1,5 +1,6 @@
 //! Commandes intégrées au noyau. Leur référence est tenue dans `docs/commands.md`.
 
+mod completion;
 mod config;
 mod diagnostics;
 mod edit;
@@ -54,6 +55,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     folds::register(registry)?;
     lsp::register(registry)?;
     diagnostics::register(registry)?;
+    completion::register(registry)?;
     Ok(())
 }
 

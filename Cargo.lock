@@ -675,6 +675,7 @@ dependencies = [
  "grep-regex",
  "grep-searcher",
  "ignore",
+ "nucleo-matcher",
  "regex",
  "serde",
  "serde_json",

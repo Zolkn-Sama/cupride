@@ -55,8 +55,11 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
     registry.register(CommandDef::new(
         "edit",
         "newline",
-        "Insère un saut de ligne à chaque curseur, avec la fin de ligne du document ; la nouvelle ligne garde l'indentation",
+        "Insère un saut de ligne à chaque curseur, avec la fin de ligne du document ; la nouvelle ligne garde l'indentation (avec des propositions de complétion ouvertes : insère la proposition choisie)",
         |editor, _| {
+            if editor.accept_completion(None)? {
+                return Ok(CommandOutput::None);
+            }
             let (_, document) = active(editor)?;
             let newline = document.line_ending().as_str();
             let buffer = document.buffer();
@@ -87,8 +90,11 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
     registry.register(CommandDef::new(
         "edit",
         "indent",
-        "Indente : un niveau au début de chaque ligne sélectionnée, ou, sans sélection sur plusieurs lignes, jusqu'au prochain niveau au curseur",
+        "Indente : un niveau au début de chaque ligne sélectionnée, ou, sans sélection sur plusieurs lignes, jusqu'au prochain niveau au curseur (complétion ouverte : insère la proposition ; dans un snippet : zone suivante)",
         |editor, _| {
+            if editor.accept_completion(None)? || editor.snippet_step(true) {
+                return Ok(CommandOutput::None);
+            }
             let (_, document) = active(editor)?;
             let indent = document.indent();
             let multiline = spans_lines(document);
@@ -126,8 +132,11 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
     registry.register(CommandDef::new(
         "edit",
         "outdent",
-        "Désindente : retire un niveau au début de chaque ligne des sélections",
+        "Désindente : retire un niveau au début de chaque ligne des sélections (dans un snippet : zone précédente)",
         |editor, _| {
+            if editor.snippet_step(false) {
+                return Ok(CommandOutput::None);
+            }
             let (_, document) = active(editor)?;
             let indent = document.indent();
             let lines = selected_lines(document)?;
@@ -258,10 +267,23 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
     ))?;
 
     registry.register(
-        CommandDef::new("edit", "move", "Déplace les curseurs", |editor, args| {
+        CommandDef::new("edit", "move", "Déplace les curseurs (complétion ouverte : haut et bas changent de proposition)", |editor, args| {
             let direction: &String = args.get_one("direction").expect("argument requis");
             let extend = args.get_flag("extend");
             let page = editor.page_lines();
+            if !extend && editor.completion().is_some() {
+                let delta = match direction.as_str() {
+                    "up" => Some(-1),
+                    "down" => Some(1),
+                    "page-up" => Some(-(page.max(1) as isize)),
+                    "page-down" => Some(page.max(1) as isize),
+                    _ => None,
+                };
+                if let Some(delta) = delta {
+                    editor.move_completion(delta);
+                    return Ok(CommandOutput::None);
+                }
+            }
             let (_, document) = active(editor)?;
             let hidden = document.hidden_lines();
             let moved = Moved {
@@ -316,9 +338,15 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
     registry.register(CommandDef::new(
         "edit",
         "keep-primary",
-        "Ne garde que la sélection principale (sortie du multi-curseur)",
+        "Ne garde que la sélection principale (sortie du multi-curseur) ; ferme d'abord les propositions de complétion, puis quitte un snippet",
         |editor, _| {
+            if editor.completion.take().is_some() {
+                return Ok(CommandOutput::None);
+            }
             let (_, document) = active(editor)?;
+            if document.snippet.take().is_some() {
+                return Ok(CommandOutput::None);
+            }
             let mut selections = document.selections().clone();
             selections.keep_primary();
             document.set_selections(selections);
