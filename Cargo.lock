@@ -777,6 +777,7 @@ dependencies = [
  "nucleo-matcher",
  "png",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
  "tracing",

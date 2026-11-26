@@ -206,6 +206,10 @@ pub struct EditorView {
     fold_prefix: Vec<usize>,
     /// « … » affiché après la ligne d'en-tête d'un pli, mis en forme une fois.
     ellipsis: Option<Buffer>,
+    /// Plages soulignées (diagnostics), triées par début, et leur couleur.
+    underlines: Vec<(Range<usize>, cupride_render::Color)>,
+    /// Ce dont viennent les soulignements : (génération des diagnostics, révision du document).
+    underline_key: Option<(u64, u64)>,
 }
 
 /// Coloration syntaxique d'une plage du document.
@@ -258,6 +262,8 @@ impl EditorView {
             folded: Vec::new(),
             fold_prefix: vec![0],
             ellipsis: None,
+            underlines: Vec::new(),
+            underline_key: None,
         }
     }
 
@@ -816,6 +822,66 @@ impl EditorView {
         &self.highlights
     }
 
+    /// Plages à souligner (diagnostics) et leur couleur, pour le document à la révision et à la
+    /// génération des diagnostics `key` ; rien n'est refait si `key` n'a pas changé.
+    pub fn set_underlines(
+        &mut self,
+        key: (u64, u64),
+        compute: impl FnOnce() -> Vec<(Range<usize>, cupride_render::Color)>,
+    ) {
+        if self.underline_key == Some(key) {
+            return;
+        }
+        let mut underlines = compute();
+        underlines.sort_by_key(|(r, _)| r.start);
+        self.underlines = underlines;
+        self.underline_key = Some(key);
+    }
+
+    /// Plages soulignées.
+    pub fn underlines(&self) -> &[(Range<usize>, cupride_render::Color)] {
+        &self.underlines
+    }
+
+    /// Souligne la plage `range` (au moins un caractère), sur chacune de ses rangées visibles.
+    fn push_underline(
+        &self,
+        frame: &mut Layer<'_>,
+        buffer: &impl TextBuffer,
+        range: Range<usize>,
+        color: cupride_render::Color,
+    ) {
+        let text_area = self.text_area();
+        let thickness = (2.0 * self.scale).round().max(1.0);
+        let first = self
+            .row_of_offset(buffer, range.start)
+            .max(self.visible.start);
+        let last = (self.row_of_offset(buffer, range.end) + 1).min(self.visible.end);
+        for row in first..last {
+            let Some(cached) = self.lines.get(&row) else {
+                continue;
+            };
+            let end = cached.start + cached.len;
+            if range.end < cached.start || range.start > end {
+                continue;
+            }
+            let from = range.start.saturating_sub(cached.start).min(cached.len);
+            let to = range.end.saturating_sub(cached.start).min(cached.len);
+            let left = cached.x(from);
+            // Plage vide (ou en fin de ligne) : la largeur d'un caractère.
+            let right = cached.x(to).max(left + self.column_width.max(thickness));
+            let rect = Rect::new(
+                self.text_left() + left,
+                self.line_top(row) + self.line_height() - thickness,
+                right - left,
+                thickness,
+            );
+            frame
+                .quads
+                .push(Quad::new(rect.intersect(&text_area), color));
+        }
+    }
+
     /// Remplace les marqueurs de la gouttière.
     pub fn set_markers(&mut self, markers: Vec<GutterMarker>) {
         self.markers = markers;
@@ -1072,6 +1138,24 @@ impl EditorView {
             }
         }
 
+        // Diagnostics visibles, soulignés.
+        if let (Some(first), Some(last)) = (
+            self.lines.get(&self.visible.start),
+            self.visible
+                .end
+                .checked_sub(1)
+                .and_then(|l| self.lines.get(&l)),
+        ) {
+            let (from, to) = (first.start, last.start + last.len + 1);
+            for (range, color) in self
+                .underlines
+                .iter()
+                .filter(|(r, _)| r.end >= from && r.start <= to)
+            {
+                self.push_underline(frame, buffer, range.clone(), *color);
+            }
+        }
+
         // Parenthèse à côté du curseur principal et sa correspondante.
         if let Some(pair) = self.brackets {
             for at in [pair.0, pair.1] {
@@ -1321,6 +1405,12 @@ impl EditorView {
     }
 
     /// Rectangle du curseur à la position `offset`, s'il est sur une ligne préparée.
+    /// Rectangle du caractère à la position `offset`, s'il est affiché (pour placer une
+    /// infobulle).
+    pub fn offset_rect(&self, buffer: &impl TextBuffer, offset: usize) -> Option<Rect> {
+        self.cursor_rect(buffer, offset, 1.0)
+    }
+
     fn cursor_rect(&self, buffer: &impl TextBuffer, offset: usize, width: f32) -> Option<Rect> {
         let line = self.row_of_offset(buffer, offset);
         let cached = self.lines.get(&line)?;

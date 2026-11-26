@@ -197,7 +197,11 @@ impl Editor {
             self.focus_panel(panel);
             return panel;
         }
-        let side = [PanelKind::EXPLORER, PanelKind::SEARCH];
+        let side = [
+            PanelKind::EXPLORER,
+            PanelKind::SEARCH,
+            PanelKind::DIAGNOSTICS,
+        ];
         let neighbor = self.workspace().tree().panels().into_iter().find(|p| {
             self.workspace()
                 .panel(*p)

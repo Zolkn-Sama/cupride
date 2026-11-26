@@ -43,6 +43,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
 mod find;
+mod hover;
 mod overlays;
 mod pickers;
 
@@ -181,6 +182,9 @@ pub(crate) struct App {
     completion: Option<CompletionCycle>,
     /// Sélecteur ouvert (palette de commandes…).
     picker: Option<(PickerKind, Picker)>,
+    /// Infobulle du survol, et ce qu'elle montre.
+    tooltip: Option<cupride_ui::Tooltip>,
+    hover_key: Option<hover::HoverKey>,
     /// Barre de recherche, quand elle est ouverte.
     find: Option<FindBar>,
     /// Recherches en arrière-plan.
@@ -289,6 +293,8 @@ impl App {
             history,
             history_path,
             completion: None,
+            tooltip: None,
+            hover_key: None,
             picker: None,
             find: None,
             search: SearchWorker::default(),
@@ -613,6 +619,7 @@ impl App {
     /// Bouton gauche enfoncé : curseur, mot ou ligne selon le nombre de clics ; Maj étend la
     /// sélection, Alt ajoute un curseur.
     fn mouse_pressed(&mut self) {
+        self.hide_hover();
         let (x, y) = self.mouse_position;
         // Un clic sur une notification la retire.
         if self.toasts.dismiss_at(x, y) {
@@ -884,6 +891,7 @@ impl App {
             });
         }
         if !self.mouse.is_dragging() {
+            self.update_hover(x, y);
             return;
         }
         let panel = self.editor.active_panel();
@@ -1550,6 +1558,12 @@ impl App {
         if let Some((_, picker)) = self.picker.as_ref().filter(|_| current) {
             picker.draw(scene.push_layer(), &style, &self.theme, blink_on);
         }
+        if let Some(tooltip) = self.tooltip.as_mut().filter(|_| current) {
+            tooltip.prepare(&mut self.text, &style, parts[0]);
+        }
+        if let Some(tooltip) = self.tooltip.as_ref().filter(|_| current) {
+            tooltip.draw(scene.push_layer(), &style, &self.theme);
+        }
         // Notifications, au-dessus de tout, dans la zone de l'éditeur.
         self.toasts.sync(
             self.editor.notifications(),
@@ -1705,7 +1719,10 @@ impl ApplicationHandler<AppEvent> for App {
                 event,
                 is_synthetic: false,
                 ..
-            } => self.key(&event),
+            } => {
+                self.hide_hover();
+                self.key(&event);
+            }
             WindowEvent::Ime(ime) => self.ime(ime),
             WindowEvent::MouseWheel { delta, .. } => self.scroll(id, delta),
             // La souris au-dessus d'une autre fenêtre que la courante n'y change rien, tant

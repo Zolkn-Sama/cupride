@@ -311,6 +311,21 @@ la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `ex
 | `lsp restart [langage]` | Relance les serveurs du langage du document actif (ou du langage donné) ; ses documents lui sont réannoncés. |
 | `lsp trace [on\|off\|toggle]` | Journal du trafic avec les serveurs, dans le journal de CuprIDE (cible `cupride_lsp::trafic`). Aussi : `[lsp] trace`. |
 
+## `diagnostic` — erreurs et avertissements
+
+Les diagnostics des serveurs de langage s'affichent pendant la frappe : plage soulignée de la
+couleur de sa gravité (erreur, avertissement, information, suggestion), marqueur dans la
+gouttière (la plus grave de la ligne), message au survol de la souris et, dans la barre d'état,
+celui du diagnostic sous le curseur (élément `diagnostic`) et le nombre d'erreurs et
+d'avertissements du projet (élément `diagnostics`).
+
+| Commande | Description |
+|---|---|
+| `diagnostic next` | Va au diagnostic suivant du document, en revenant au début, et affiche son message (`F8`). |
+| `diagnostic previous` | Va au diagnostic précédent (`Maj+F8`). |
+| `diagnostic list` | Diagnostics du projet en texte : `fichier:ligne:colonne gravité : message`. |
+| `ui diagnostics` | Panneau des diagnostics du projet, par fichier ; Entrée ou un double clic ouvre à la bonne ligne, Espace ou un clic en aperçu (`mod+shift+m`). |
+
 ## `outline` — plan du document
 
 Fonctions, méthodes, types, traits, modules et macros du document (titres en Markdown), d'après

@@ -159,6 +159,45 @@ impl PanelView for EditorView {
                 self.set_display(display);
             }
             self.set_syntax_colors(&cx.theme.syntax);
+            // Diagnostics du fichier : soulignés, et marqués dans la gouttière.
+            let diagnostics = cx.editor.diagnostics();
+            let key = (diagnostics.generation(), document.revision());
+            let mut markers = Vec::new();
+            self.set_underlines(key, || {
+                let found = document
+                    .path()
+                    .map(|p| diagnostics.for_path(p))
+                    .unwrap_or_default();
+                // Les moins graves d'abord : les plus graves sont dessinés par-dessus.
+                let mut found: Vec<_> = found.iter().collect();
+                found.sort_by_key(|d| std::cmp::Reverse(d.severity));
+                found
+                    .into_iter()
+                    .filter_map(|d| {
+                        let color = crate::locations_view::severity_color(cx.theme, d.severity);
+                        Some((d.byte_range(document.buffer())?, color))
+                    })
+                    .collect()
+            });
+            if let Some(path) = document.path() {
+                // Ligne par ligne, la gravité la plus haute.
+                let mut worst: std::collections::BTreeMap<
+                    usize,
+                    cupride_core::diagnostics::Severity,
+                > = std::collections::BTreeMap::new();
+                for d in diagnostics.for_path(path) {
+                    let entry = worst.entry(d.line).or_insert(d.severity);
+                    *entry = (*entry).min(d.severity);
+                }
+                markers = worst
+                    .into_iter()
+                    .map(|(line, severity)| crate::gutter::GutterMarker {
+                        line,
+                        color: crate::locations_view::severity_color(cx.theme, severity),
+                    })
+                    .collect();
+            }
+            self.set_markers(markers);
             EditorView::prepare(self, text, document);
         }
     }
@@ -243,6 +282,17 @@ impl Default for ViewRegistry {
             PanelKind::SEARCH,
             Box::new(|panel, settings, scale| {
                 Box::new(crate::search_view::SearchResultsView::new(
+                    panel,
+                    settings.clone(),
+                    scale,
+                ))
+            }),
+        );
+        registry.register(
+            PanelKind::DIAGNOSTICS,
+            Box::new(|panel, settings, scale| {
+                Box::new(crate::locations_view::LocationsView::new(
+                    PanelKind::DIAGNOSTICS,
                     panel,
                     settings.clone(),
                     scale,
@@ -341,6 +391,7 @@ pub fn panel_title(editor: &Editor, panel: PanelId) -> String {
     match editor.workspace().panel(panel).map(|p| p.kind().as_str()) {
         Some(PanelKind::EXPLORER) => "Explorateur".to_owned(),
         Some(PanelKind::SEARCH) => "Recherche".to_owned(),
+        Some(PanelKind::DIAGNOSTICS) => "Diagnostics".to_owned(),
         Some(kind) => kind.to_owned(),
         None => String::new(),
     }
@@ -895,7 +946,7 @@ mod tests {
         assert!(registry.contains("editor"));
         assert_eq!(
             registry.kinds().collect::<Vec<_>>(),
-            vec!["editor", "explorer", "search"]
+            vec!["diagnostics", "editor", "explorer", "search"]
         );
         let settings = ViewSettings::default();
         let view = registry
