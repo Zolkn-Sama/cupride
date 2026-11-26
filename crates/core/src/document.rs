@@ -207,6 +207,9 @@ pub struct Document {
     folds: Vec<std::ops::Range<usize>>,
     /// Lignes masquées par les plis, triées et fusionnées.
     hidden: Vec<std::ops::Range<usize>>,
+    /// Modifications à annoncer aux serveurs de langage depuis la dernière annonce, ou `None` si
+    /// le texte complet doit être renvoyé (rechargement, trop de modifications, pas suivi).
+    lsp_changes: Option<Vec<crate::lsp::sync::TextChange>>,
 }
 
 impl Default for Document {
@@ -246,6 +249,7 @@ impl Document {
             expansions: Default::default(),
             folds: Vec::new(),
             hidden: Vec::new(),
+            lsp_changes: None,
         }
     }
 
@@ -533,6 +537,18 @@ impl Document {
         self.reveal_folds();
     }
 
+    /// Les serveurs de langage connaissent le texte actuel : les modifications suivantes sont
+    /// gardées pour leur être annoncées.
+    pub(crate) fn track_lsp_changes(&mut self) {
+        self.lsp_changes = Some(Vec::new());
+    }
+
+    /// Modifications à annoncer aux serveurs depuis la dernière annonce, ou `None` s'il faut
+    /// renvoyer le texte complet. Le suivi reprend à zéro.
+    pub(crate) fn take_lsp_changes(&mut self) -> Option<Vec<crate::lsp::sync::TextChange>> {
+        self.lsp_changes.replace(Vec::new())
+    }
+
     /// Plis du document (voir [`Document::fold`]).
     pub fn folds(&self) -> &[std::ops::Range<usize>] {
         &self.folds
@@ -753,6 +769,18 @@ impl Document {
             selections.map_all(edits);
         }
         self.map_folds(edits);
+        if self.lsp_changes.is_some() && !edits.is_empty() {
+            let changes = crate::lsp::sync::text_changes(&mut self.buffer, edits);
+            match (changes, &mut self.lsp_changes) {
+                (Some(changes), Some(pending))
+                    if pending.len() + changes.len()
+                        <= crate::lsp::sync::MAX_INCREMENTAL_CHANGES =>
+                {
+                    pending.extend(changes);
+                }
+                _ => self.lsp_changes = None,
+            }
+        }
         // Tree-sitter reçoit les modifications : seule la zone modifiée est réanalysée.
         if let Some(syntax) = &mut self.syntax {
             syntax.edited(&mut self.buffer, edits);

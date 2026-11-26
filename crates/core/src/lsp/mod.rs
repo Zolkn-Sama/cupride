@@ -7,6 +7,7 @@
 //! ([`crate::Editor::flush_events`]).
 
 pub mod servers;
+pub mod sync;
 pub mod uri;
 
 use std::collections::{BTreeMap, HashMap};
@@ -125,6 +126,25 @@ impl std::fmt::Debug for Server {
 impl Server {
     fn pid(&self) -> Option<u32> {
         self.connection.as_ref().and_then(Connection::pid)
+    }
+
+    /// Synchronisation des documents voulue : 0 aucune, 1 texte complet, 2 incrémentale (avant
+    /// la fin de l'initialisation : incrémentale).
+    pub(crate) fn sync_kind(&self) -> u64 {
+        if self.state == ServerState::Starting {
+            return 2;
+        }
+        let sync = &self.capabilities["textDocumentSync"];
+        sync.as_u64()
+            .or_else(|| sync["change"].as_u64())
+            .unwrap_or(0)
+    }
+
+    /// L'enregistrement doit-il envoyer le texte ?
+    pub(crate) fn save_includes_text(&self) -> bool {
+        self.capabilities["textDocumentSync"]["save"]["includeText"]
+            .as_bool()
+            .unwrap_or(false)
     }
 
     /// Envoie une notification, ou la garde jusqu'à la fin de l'initialisation.
