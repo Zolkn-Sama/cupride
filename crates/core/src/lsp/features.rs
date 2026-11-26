@@ -680,7 +680,7 @@ fn symbol_kind(kind: Option<u64>) -> &'static str {
 
 impl Editor {
     /// Mot sous le curseur du document actif (pour les titres).
-    fn word_at_cursor(&self) -> String {
+    pub(crate) fn word_at_cursor(&self) -> String {
         let Some(document) = self.active_document() else {
             return String::new();
         };
@@ -916,5 +916,251 @@ impl Editor {
         let opened = self.open_lsp_location(&symbol.path, &symbol.range, symbol.encoding);
         self.flush_events();
         opened
+    }
+}
+
+// --- Renommage et actions de code ---
+
+impl Editor {
+    /// Demande le renommage du symbole sous le curseur en `new` ; les modifications sont montrées
+    /// en aperçu (`apply` : appliquées tout de suite).
+    pub(crate) fn request_rename(&mut self, new: &str, apply: bool) -> Result<(), CommandError> {
+        let id = self.active_id().ok_or(CommandError::NoActiveDocument)?;
+        let target = self.lsp_target(id).ok_or_else(|| self.no_server_error())?;
+        let capability = &target.capabilities["renameProvider"];
+        if capability.is_null() || *capability == Value::Bool(false) {
+            return Err(CommandError::Failed(format!(
+                "le serveur de langage {} ne renomme pas",
+                target.key.language
+            )));
+        }
+        let mut params = self
+            .position_params(id, &target)
+            .ok_or(CommandError::NoActiveDocument)?;
+        params["newName"] = json!(new);
+        self.locations_generation += 1;
+        let pending = Pending::Rename {
+            old: self.word_at_cursor(),
+            new: new.to_owned(),
+            generation: self.locations_generation,
+            apply,
+        };
+        self.lsp_send(&target.key, "textDocument/rename", params, pending);
+        Ok(())
+    }
+
+    /// Réponse au renommage : aperçu dans le panneau des références, ou modifications faites.
+    pub(crate) fn rename_answer(
+        &mut self,
+        server: &ServerKey,
+        old: &str,
+        new: &str,
+        generation: u64,
+        apply: bool,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.locations_generation {
+            return;
+        }
+        let value = match result {
+            Ok(value) => value,
+            Err(error) => {
+                self.notify(
+                    crate::notifications::Level::Warning,
+                    format!("renommage impossible : {}", error.message),
+                );
+                return;
+            }
+        };
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let change = super::workspace_edit::WorkspaceChange::from_lsp(&value, encoding);
+        if change.is_empty() {
+            self.notify(
+                crate::notifications::Level::Info,
+                format!("rien à renommer pour « {old} »"),
+            );
+            return;
+        }
+        if apply {
+            match self.apply_change(&change) {
+                Ok((count, files)) => {
+                    self.notify(
+                        crate::notifications::Level::Info,
+                        format!("« {old} » renommé en « {new} » : {count} modification(s) dans {files} fichier(s)"),
+                    );
+                }
+                Err(error) => {
+                    self.notify(crate::notifications::Level::Error, error.to_string());
+                }
+            }
+            return;
+        }
+        let title = format!(
+            "Renommer « {old} » en « {new} » : {} modification(s) dans {} fichier(s) — lsp apply pour appliquer",
+            change.count(),
+            change.files.len()
+        );
+        self.references = self.preview_change(title, &change);
+        self.pending_change = Some(change);
+        self.show_side_panel(crate::layout::PanelKind::REFERENCES, 0.3);
+        self.flush_events();
+    }
+
+    /// Applique les modifications en aperçu.
+    pub(crate) fn apply_pending_change(&mut self) -> Result<(usize, usize), CommandError> {
+        let change = self.pending_change.take().ok_or_else(|| {
+            CommandError::Failed("aucune modification en aperçu : « lsp rename <nom> »".to_owned())
+        })?;
+        let applied = self.apply_change(&change)?;
+        self.references = crate::diagnostics::LocationList {
+            title: format!(
+                "{} modification(s) appliquée(s) dans {} fichier(s)",
+                applied.0, applied.1
+            ),
+            files: Vec::new(),
+            generation: self.locations_generation + 1,
+        };
+        Ok(applied)
+    }
+
+    /// Demande les actions de code à la sélection principale (avec ses diagnostics).
+    pub(crate) fn request_code_actions(&mut self) -> Result<(), CommandError> {
+        let id = self.active_id().ok_or(CommandError::NoActiveDocument)?;
+        let target = self.lsp_target(id).ok_or_else(|| self.no_server_error())?;
+        let capability = &target.capabilities["codeActionProvider"];
+        if capability.is_null() || *capability == Value::Bool(false) {
+            return Err(CommandError::Failed(format!(
+                "le serveur de langage {} ne propose pas d'actions de code",
+                target.key.language
+            )));
+        }
+        let document = self.document(id).ok_or(CommandError::NoActiveDocument)?;
+        let buffer = document.buffer();
+        let selection = document.selections().primary().range();
+        let range = super::sync::lsp_range(buffer, selection.clone(), target.encoding)
+            .ok_or(CommandError::NoActiveDocument)?;
+        // Diagnostics qui touchent la sélection (ou sa ligne).
+        let line = buffer.byte_to_line(selection.start).unwrap_or(0);
+        let diagnostics: Vec<Value> = document
+            .path()
+            .map(|p| self.diagnostics.for_path(p))
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| {
+                d.byte_range(buffer)
+                    .is_some_and(|r| r.start <= selection.end && selection.start <= r.end)
+                    || d.line == line
+            })
+            .map(|d| d.raw.clone())
+            .collect();
+        let params = json!({
+            "textDocument": { "uri": target.uri },
+            "range": range,
+            "context": { "diagnostics": diagnostics },
+        });
+        self.locations_generation += 1;
+        let pending = Pending::CodeActions {
+            generation: self.locations_generation,
+        };
+        self.lsp_send(&target.key, "textDocument/codeAction", params, pending);
+        Ok(())
+    }
+
+    /// Réponse aux actions de code : gardées, et proposées dans un sélecteur.
+    pub(crate) fn code_actions_answer(
+        &mut self,
+        server: &ServerKey,
+        generation: u64,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.locations_generation {
+            return;
+        }
+        let actions: Vec<(ServerKey, String, Value)> = result
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|a| a["disabled"].is_null())
+            .filter_map(|a| Some((server.clone(), a["title"].as_str()?.to_owned(), a.clone())))
+            .collect();
+        if actions.is_empty() {
+            self.code_actions.clear();
+            self.notify(
+                crate::notifications::Level::Info,
+                "aucune action de code ici",
+            );
+            return;
+        }
+        self.code_actions = actions;
+        self.request_ui(crate::UiRequest::CodeActions);
+    }
+
+    /// Actions de code reçues : titre et genre.
+    pub fn code_actions(&self) -> Vec<(String, Option<String>)> {
+        self.code_actions
+            .iter()
+            .map(|(_, title, raw)| (title.clone(), raw["kind"].as_str().map(ToOwned::to_owned)))
+            .collect()
+    }
+
+    /// Applique l'action de code de rang `index`.
+    pub fn apply_code_action(&mut self, index: usize) -> Result<(), CommandError> {
+        let (server, _, action) =
+            self.code_actions.get(index).cloned().ok_or_else(|| {
+                CommandError::Failed("aucune action de code de ce rang".to_owned())
+            })?;
+        let resolvable = self.lsp.servers.get(&server).is_some_and(|s| {
+            s.capabilities["codeActionProvider"]["resolveProvider"].as_bool() == Some(true)
+        });
+        // Action sans modification ni commande : complétée par le serveur d'abord.
+        if action["edit"].is_null() && action["command"].is_null() && resolvable {
+            self.lsp_send(
+                &server,
+                "codeAction/resolve",
+                action,
+                Pending::CodeActionResolve,
+            );
+            return Ok(());
+        }
+        self.run_code_action(&server, &action);
+        Ok(())
+    }
+
+    /// Fait l'action de code `action` : ses modifications, puis sa commande.
+    pub(crate) fn run_code_action(&mut self, server: &ServerKey, action: &Value) {
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        if action["edit"].is_object() {
+            let change =
+                super::workspace_edit::WorkspaceChange::from_lsp(&action["edit"], encoding);
+            if let Err(error) = self.apply_change(&change) {
+                self.notify(crate::notifications::Level::Error, error.to_string());
+            }
+        }
+        // Une `Command` seule, ou la commande d'une `CodeAction`.
+        let command = if action["command"].is_string() {
+            action.clone()
+        } else {
+            action["command"].clone()
+        };
+        if let Some(name) = command["command"].as_str() {
+            let params = json!({ "command": name, "arguments": command["arguments"].clone() });
+            self.lsp_send(
+                server,
+                "workspace/executeCommand",
+                params,
+                Pending::ExecuteCommand,
+            );
+        }
     }
 }

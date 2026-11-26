@@ -18,6 +18,7 @@ mod notifications;
 mod pairs;
 mod panel;
 mod recovery;
+mod refactor;
 mod search;
 mod structure;
 mod syntax;
@@ -62,6 +63,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     hover::register(registry)?;
     navigation::register(registry)?;
     goto::register(registry)?;
+    refactor::register(registry)?;
     Ok(())
 }
 

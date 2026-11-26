@@ -65,6 +65,8 @@ pub struct Diagnostic {
     pub encoding: PositionEncoding,
     /// Ligne de début (à partir de 0).
     pub line: usize,
+    /// Diagnostic tel que reçu, pour le renvoyer au serveur (actions de code).
+    pub raw: Value,
 }
 
 impl Diagnostic {
@@ -84,6 +86,7 @@ impl Diagnostic {
             range: value["range"].clone(),
             encoding,
             line: usize::try_from(value["range"]["start"]["line"].as_u64()?).ok()?,
+            raw: value.clone(),
         })
     }
 

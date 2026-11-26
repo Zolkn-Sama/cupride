@@ -10,6 +10,7 @@ pub mod features;
 pub mod servers;
 pub mod sync;
 pub mod uri;
+pub mod workspace_edit;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io;
@@ -100,6 +101,19 @@ pub(crate) enum Pending {
     },
     /// Symboles du projet, demande numéro `generation`.
     WorkspaceSymbols { generation: u64 },
+    /// Renommage du symbole `old` en `new`.
+    Rename {
+        old: String,
+        new: String,
+        generation: u64,
+        apply: bool,
+    },
+    /// Actions de code proposées au curseur.
+    CodeActions { generation: u64 },
+    /// Action de code complétée (`codeAction/resolve`), à appliquer.
+    CodeActionResolve,
+    /// Commande exécutée par le serveur (`workspace/executeCommand`).
+    ExecuteCommand,
     /// Informations de survol à la position `offset` du document.
     Hover {
         document: DocumentId,
@@ -212,6 +226,8 @@ pub struct Lsp {
     trace: bool,
     /// Messages pour l'utilisateur, relevés par l'éditeur.
     pub(crate) notices: Vec<(Level, String)>,
+    /// Requêtes des serveurs à traiter par l'éditeur (`workspace/applyEdit`).
+    pub(crate) requests: Vec<(ServerKey, RequestId, String, Value)>,
 }
 
 impl std::fmt::Debug for Lsp {
@@ -240,6 +256,7 @@ impl Default for Lsp {
             }),
             trace: false,
             notices: Vec::new(),
+            requests: Vec::new(),
         }
     }
 }
@@ -306,6 +323,18 @@ impl Lsp {
     /// Remplace la façon de lancer les serveurs (tests).
     pub fn set_launcher(&mut self, launcher: Launcher) {
         self.launcher = launcher;
+    }
+
+    /// Répond à la requête `id` du serveur `key`.
+    pub(crate) fn respond(
+        &self,
+        key: &ServerKey,
+        id: RequestId,
+        result: Result<Value, ResponseError>,
+    ) {
+        if let Some(connection) = self.servers.get(key).and_then(|s| s.connection.as_ref()) {
+            connection.respond(id, result);
+        }
     }
 
     /// Active ou coupe le journal du trafic, y compris pour les serveurs déjà lancés.
@@ -428,6 +457,7 @@ impl Lsp {
     pub(crate) fn poll(&mut self) -> (Vec<Answer>, Vec<(ServerKey, String, Value)>) {
         let mut answers = Vec::new();
         let mut notifications = Vec::new();
+        self.requests.clear();
         let keys: Vec<ServerKey> = self.servers.keys().cloned().collect();
         for key in keys {
             let events = match self.servers.get(&key).and_then(|s| s.connection.as_ref()) {
@@ -522,6 +552,11 @@ impl Lsp {
                 let Some(connection) = &server.connection else {
                     return;
                 };
+                // Modifications demandées par le serveur : appliquées par l'éditeur, qui répond.
+                if method == "workspace/applyEdit" {
+                    self.requests.push((key.clone(), id, method, params));
+                    return;
+                }
                 let result = match method.as_str() {
                     // Pas de réglages propres à CuprIDE : chaque élément demandé vaut null.
                     "workspace/configuration" => {

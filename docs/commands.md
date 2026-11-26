@@ -354,6 +354,22 @@ ouvre, Espace ou un clic en aperçu).
 | `nav back` | Revient à l'endroit d'avant le dernier saut (`Alt+←` ; `Ctrl+-` sous macOS). |
 | `nav forward` | Repart vers l'endroit quitté (`Alt+→` ; `Ctrl+Maj+-`). |
 
+## Renommage et actions de code
+
+| Commande | Description |
+|---|---|
+| `ui rename` | Ouvre la ligne de commande préremplie avec `lsp rename` et le symbole sous le curseur (`F2`). |
+| `lsp rename <nom> [--apply]` | Renomme le symbole sous le curseur dans tout le projet. Les modifications s'affichent d'abord dans le panneau des références (chaque ligne telle qu'elle deviendra) ; `--apply` les fait tout de suite. |
+| `lsp apply` | Fait les modifications en aperçu. |
+| `lsp discard` | Les abandonne. |
+| `lsp code-actions` | Actions de code au curseur (corrections proposées par les diagnostics, réécritures) dans un sélecteur (`mod+.`). |
+| `lsp code-action [rang]` | Fait l'action de rang donné (à partir de 0) ; sans rang, les liste. |
+
+Les modifications d'un serveur (renommage, action de code, ou demandées par le serveur lui-même
+après une commande) changent un fichier ouvert dans son document, en une modification annulable
+à enregistrer ; un fichier fermé est réécrit sur le disque. Les créations et renommages de
+fichiers sont faits aussi.
+
 Un saut est retenu dans l'historique de navigation quand le document change, quand le curseur
 part à dix lignes ou plus sans que le texte change (aller à la ligne, recherche, plan…), et à
 chaque définition ou symbole atteint par le serveur de langage. Cent sauts au plus sont gardés.

@@ -217,6 +217,8 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `completion trigger` | `Ctrl+Espace` | `Ctrl+Espace` |
 | `lsp hover` | `Ctrl+K Ctrl+I` | `Cmd+K Cmd+I` |
 | `lsp definition` | `F12` | `F12` |
+| `ui rename` | `F2` | `F2` |
+| `lsp code-actions` | `Ctrl+.` | `Cmd+.` |
 | `lsp implementation` | `Ctrl+F12` | `Cmd+F12` |
 | `lsp references` | `Maj+F12` | `Maj+F12` |
 | `ui workspace-symbols` | `Ctrl+T` | `Cmd+T` |
