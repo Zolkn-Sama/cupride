@@ -161,6 +161,8 @@ pub(crate) struct App {
     mouse_position: (f32, f32),
     clicks: ClickCounter,
     mouse: MouseSelection,
+    /// Requête du sélecteur des symboles du projet, déjà envoyée aux serveurs.
+    symbols_query: Option<String>,
     /// Position (`ligne:colonne`) de chaque symbole du plan ouvert.
     outline_targets: Vec<String>,
     /// Séparation entre deux zones, saisie à la souris.
@@ -290,6 +292,7 @@ impl App {
             clicks: ClickCounter::default(),
             mouse: MouseSelection::default(),
             outline_targets: Vec::new(),
+            symbols_query: None,
             divider_drag: None,
             tab_drag: None,
             pointer: Pointer::Default,
@@ -1679,6 +1682,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Lsp => {
                 if self.editor.poll_lsp() {
                     self.after_any_command(Instant::now());
+                    self.refresh_workspace_symbols();
                     self.refresh_tooltip();
                     self.redraw_all();
                 }

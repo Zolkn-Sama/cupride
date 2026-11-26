@@ -201,6 +201,7 @@ impl Editor {
             PanelKind::EXPLORER,
             PanelKind::SEARCH,
             PanelKind::DIAGNOSTICS,
+            PanelKind::REFERENCES,
         ];
         let neighbor = self.workspace().tree().panels().into_iter().find(|p| {
             self.workspace()

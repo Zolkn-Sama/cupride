@@ -35,6 +35,7 @@ pub mod keymap;
 pub mod language;
 pub mod lsp;
 pub mod monitors;
+pub mod navigation;
 pub mod notifications;
 mod panels;
 pub mod project_search;

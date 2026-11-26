@@ -94,6 +94,17 @@ pub struct Editor {
     pub(crate) hover: Option<crate::lsp::features::Hover>,
     /// Numéro de la dernière demande de survol.
     pub(crate) hover_generation: u64,
+    /// Historique de navigation.
+    pub(crate) jumps: crate::navigation::Jumps,
+    /// Emplacements du panneau des références.
+    pub(crate) references: crate::diagnostics::LocationList,
+    /// Numéro de la dernière demande d'emplacements.
+    pub(crate) locations_generation: u64,
+    /// Symboles du projet reçus, et numéro de leur demande.
+    pub(crate) workspace_symbols: Vec<crate::lsp::features::WorkspaceSymbol>,
+    pub(crate) workspace_symbols_generation: u64,
+    /// Commandes en cours d'exécution (une commande peut en lancer d'autres).
+    command_depth: usize,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
     last_copy: Option<LastCopy>,
     /// Zoom de l'interface (1 : taille normale), multiplié par l'échelle de l'écran.
@@ -158,6 +169,7 @@ impl Editor {
                 PanelKind::EXPLORER,
                 PanelKind::SEARCH,
                 PanelKind::DIAGNOSTICS,
+                PanelKind::REFERENCES,
             ]
             .into_iter()
             .map(ToOwned::to_owned)
@@ -187,6 +199,12 @@ impl Editor {
             completion_generation: 0,
             hover: None,
             hover_generation: 0,
+            jumps: crate::navigation::Jumps::default(),
+            command_depth: 0,
+            references: crate::diagnostics::LocationList::default(),
+            locations_generation: 0,
+            workspace_symbols: Vec::new(),
+            workspace_symbols_generation: 0,
             last_copy: None,
             zoom: 1.0,
             wrap_override: None,
@@ -386,7 +404,9 @@ impl Editor {
             .parse(args)
             .map_err(|error| parser::describe_clap_error(full_name, &error))?;
         let handler = command.handler();
+        self.command_depth += 1;
         let result = handler(self, &matches);
+        self.command_depth -= 1;
         self.flush_events();
         result
     }
@@ -441,6 +461,11 @@ impl Editor {
             self.events.publish(event);
         }
         self.refresh_completion();
+        // Sauts : hors d'une commande, ou à la fin de celle de plus haut niveau (pas entre deux
+        // étapes d'une commande).
+        if self.command_depth == 0 {
+            self.track_jumps();
+        }
         self.sync_lsp();
     }
 
@@ -602,6 +627,14 @@ impl Editor {
                 document,
                 generation,
             } => self.completion_answer(&answer.server, document, generation, answer.result),
+            Pending::Locations {
+                kind,
+                symbol,
+                generation,
+            } => self.locations_answer(&answer.server, kind, &symbol, generation, answer.result),
+            Pending::WorkspaceSymbols { generation } => {
+                self.workspace_symbols_answer(&answer.server, generation, answer.result);
+            }
             Pending::Hover {
                 document,
                 offset,
@@ -676,6 +709,7 @@ impl Editor {
     pub fn location_list(&self, kind: &str) -> Option<crate::diagnostics::LocationList> {
         match kind {
             crate::layout::PanelKind::DIAGNOSTICS => Some(self.diagnostics_list()),
+            crate::layout::PanelKind::REFERENCES => Some(self.references.clone()),
             _ => None,
         }
     }

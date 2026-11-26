@@ -216,6 +216,12 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `explorer show` | `Ctrl+Maj+E` | `Cmd+Maj+E` |
 | `completion trigger` | `Ctrl+Espace` | `Ctrl+Espace` |
 | `lsp hover` | `Ctrl+K Ctrl+I` | `Cmd+K Cmd+I` |
+| `lsp definition` | `F12` | `F12` |
+| `lsp implementation` | `Ctrl+F12` | `Cmd+F12` |
+| `lsp references` | `Maj+F12` | `Maj+F12` |
+| `ui workspace-symbols` | `Ctrl+T` | `Cmd+T` |
+| `nav back` | `Alt+←` | `Ctrl+-` |
+| `nav forward` | `Alt+→` | `Ctrl+Maj+-` |
 | `diagnostic next` | `F8` | `F8` |
 | `diagnostic previous` | `Maj+F8` | `Maj+F8` |
 | `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |

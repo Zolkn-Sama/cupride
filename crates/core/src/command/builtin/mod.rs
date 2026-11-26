@@ -7,11 +7,13 @@ mod edit;
 mod explorer;
 mod file;
 mod folds;
+mod goto;
 mod hover;
 mod keys;
 mod layout;
 mod lines;
 mod lsp;
+mod navigation;
 mod notifications;
 mod pairs;
 mod panel;
@@ -58,6 +60,8 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     diagnostics::register(registry)?;
     completion::register(registry)?;
     hover::register(registry)?;
+    navigation::register(registry)?;
+    goto::register(registry)?;
     Ok(())
 }
 

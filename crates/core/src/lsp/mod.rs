@@ -6,7 +6,7 @@
 //! réveillée. Les documents ouverts sont annoncés aux serveurs après chaque commande
 //! ([`crate::Editor::flush_events`]).
 
-pub(crate) mod features;
+pub mod features;
 pub mod servers;
 pub mod sync;
 pub mod uri;
@@ -92,6 +92,14 @@ pub(crate) enum Pending {
     },
     /// Détails de la proposition `index` des propositions numéro `generation`.
     CompletionResolve { generation: u64, index: usize },
+    /// Emplacements (définition, références…) du symbole `symbol`.
+    Locations {
+        kind: features::LocationKind,
+        symbol: String,
+        generation: u64,
+    },
+    /// Symboles du projet, demande numéro `generation`.
+    WorkspaceSymbols { generation: u64 },
     /// Informations de survol à la position `offset` du document.
     Hover {
         document: DocumentId,

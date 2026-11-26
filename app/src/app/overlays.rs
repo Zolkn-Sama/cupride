@@ -54,6 +54,10 @@ impl App {
                     self.close_overlays();
                     self.open_outline();
                 }
+                UiRequest::WorkspaceSymbols => {
+                    self.close_overlays();
+                    self.open_workspace_symbols();
+                }
                 UiRequest::PlaceWindow { window, monitor } => {
                     self.place_window(window, monitor);
                 }
@@ -292,6 +296,7 @@ impl App {
     }
 
     pub(super) fn after_overlay_edit(&mut self) {
+        self.refresh_workspace_symbols();
         self.blink.reset(Instant::now());
         self.request_redraw();
     }

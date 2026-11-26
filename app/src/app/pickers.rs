@@ -18,6 +18,8 @@ pub(super) enum PickerKind {
     Files,
     /// Symboles du document actif.
     Symbols,
+    /// Symboles du projet (serveurs de langage).
+    WorkspaceSymbols,
 }
 
 /// Raccourci tel qu'affiché : `cmd` sous macOS plutôt que `meta`.
@@ -128,6 +130,65 @@ impl App {
         self.request_redraw();
     }
 
+    /// Ouvre le sélecteur des symboles du projet : les serveurs de langage sont interrogés à
+    /// chaque frappe, et la liste se remplit quand ils répondent.
+    pub(super) fn open_workspace_symbols(&mut self) {
+        if !self.editor.request_workspace_symbols("") {
+            self.editor.notify(
+                cupride_core::notifications::Level::Warning,
+                "aucun serveur de langage ne cherche les symboles du projet",
+            );
+            return;
+        }
+        self.symbols_query = Some(String::new());
+        self.picker = Some((
+            PickerKind::WorkspaceSymbols,
+            Picker::new("Symbole du projet…", Vec::new(), Vec::new(), false),
+        ));
+        self.focus.push(Element::Picker);
+        self.blink.reset(Instant::now());
+        self.request_redraw();
+    }
+
+    /// Le texte du sélecteur des symboles du projet a changé : les serveurs sont réinterrogés ;
+    /// leurs réponses arrivées remplissent la liste.
+    pub(super) fn refresh_workspace_symbols(&mut self) {
+        let Some((PickerKind::WorkspaceSymbols, picker)) = &mut self.picker else {
+            return;
+        };
+        let query = picker.input.text().to_owned();
+        if self.symbols_query.as_deref() != Some(query.as_str()) {
+            self.symbols_query = Some(query.clone());
+            self.editor.request_workspace_symbols(&query);
+        }
+        let symbols = self.editor.workspace_symbols();
+        let items: Vec<PickerItem> = symbols
+            .iter()
+            .map(|symbol| {
+                let path = self
+                    .editor
+                    .project()
+                    .and_then(|root| symbol.path.strip_prefix(root).ok())
+                    .unwrap_or(&symbol.path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                PickerItem {
+                    label: symbol.name.clone(),
+                    detail: match &symbol.container {
+                        Some(container) => format!("{} — {container}", symbol.kind),
+                        None => symbol.kind.to_owned(),
+                    },
+                    hint: path,
+                }
+            })
+            .collect();
+        let priority = (0..items.len()).collect();
+        if let Some((_, picker)) = &mut self.picker {
+            picker.set_items(items, priority);
+        }
+        self.request_redraw();
+    }
+
     /// Lance (ou relance) l'indexation des fichiers du projet, ou du dossier courant sans projet.
     pub(super) fn refresh_file_index(&mut self) {
         let root = match self.editor.project() {
@@ -235,6 +296,10 @@ impl App {
                     &["--preview".to_owned(), path.to_string_lossy().into_owned()],
                 );
                 self.after_command(result, Instant::now());
+            }
+            PickerKind::WorkspaceSymbols => {
+                self.editor.open_workspace_symbol(index);
+                self.after_any_command(Instant::now());
             }
             PickerKind::Symbols => {
                 if let Some(target) = target {
