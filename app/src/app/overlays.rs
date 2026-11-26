@@ -54,6 +54,10 @@ impl App {
                     self.close_overlays();
                     self.open_outline();
                 }
+                UiRequest::CodeActions => {
+                    self.close_overlays();
+                    self.open_code_actions();
+                }
                 UiRequest::WorkspaceSymbols => {
                     self.close_overlays();
                     self.open_workspace_symbols();

@@ -103,6 +103,10 @@ pub struct Editor {
     /// Symboles du projet reçus, et numéro de leur demande.
     pub(crate) workspace_symbols: Vec<crate::lsp::features::WorkspaceSymbol>,
     pub(crate) workspace_symbols_generation: u64,
+    /// Modifications en aperçu (renommage), à appliquer avec `lsp apply`.
+    pub(crate) pending_change: Option<crate::lsp::workspace_edit::WorkspaceChange>,
+    /// Actions de code reçues : serveur, titre, action brute.
+    pub(crate) code_actions: Vec<(crate::lsp::ServerKey, String, serde_json::Value)>,
     /// Commandes en cours d'exécution (une commande peut en lancer d'autres).
     command_depth: usize,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
@@ -201,6 +205,8 @@ impl Editor {
             hover_generation: 0,
             jumps: crate::navigation::Jumps::default(),
             command_depth: 0,
+            pending_change: None,
+            code_actions: Vec::new(),
             references: crate::diagnostics::LocationList::default(),
             locations_generation: 0,
             workspace_symbols: Vec::new(),
@@ -605,6 +611,24 @@ impl Editor {
     /// réveillée). Renvoie `true` s'il s'est passé quelque chose (les vues sont à redessiner).
     pub fn poll_lsp(&mut self) -> bool {
         let (answers, notifications) = self.lsp.poll();
+        // Modifications demandées par les serveurs (après une commande de leur part).
+        for (server, id, _, params) in std::mem::take(&mut self.lsp.requests) {
+            let encoding = self
+                .lsp
+                .servers
+                .get(&server)
+                .map(|s| s.encoding)
+                .unwrap_or_default();
+            let change =
+                crate::lsp::workspace_edit::WorkspaceChange::from_lsp(&params["edit"], encoding);
+            let result = match self.apply_change(&change) {
+                Ok(_) => serde_json::json!({ "applied": true }),
+                Err(error) => {
+                    serde_json::json!({ "applied": false, "failureReason": error.to_string() })
+                }
+            };
+            self.lsp.respond(&server, id, Ok(result));
+        }
         let changed =
             !answers.is_empty() || !notifications.is_empty() || !self.lsp.notices.is_empty();
         for answer in answers {
@@ -634,6 +658,25 @@ impl Editor {
             } => self.locations_answer(&answer.server, kind, &symbol, generation, answer.result),
             Pending::WorkspaceSymbols { generation } => {
                 self.workspace_symbols_answer(&answer.server, generation, answer.result);
+            }
+            Pending::Rename {
+                old,
+                new,
+                generation,
+                apply,
+            } => self.rename_answer(&answer.server, &old, &new, generation, apply, answer.result),
+            Pending::CodeActions { generation } => {
+                self.code_actions_answer(&answer.server, generation, answer.result);
+            }
+            Pending::CodeActionResolve => {
+                if let Ok(action) = answer.result {
+                    self.run_code_action(&answer.server, &action);
+                }
+            }
+            Pending::ExecuteCommand => {
+                if let Err(error) = answer.result {
+                    self.notify(crate::notifications::Level::Warning, error.message);
+                }
             }
             Pending::Hover {
                 document,

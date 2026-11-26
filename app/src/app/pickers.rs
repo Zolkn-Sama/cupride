@@ -20,6 +20,8 @@ pub(super) enum PickerKind {
     Symbols,
     /// Symboles du projet (serveurs de langage).
     WorkspaceSymbols,
+    /// Actions de code reçues d'un serveur.
+    CodeActions,
 }
 
 /// Raccourci tel qu'affiché : `cmd` sous macOS plutôt que `meta`.
@@ -189,6 +191,28 @@ impl App {
         self.request_redraw();
     }
 
+    /// Ouvre le sélecteur des actions de code reçues.
+    pub(super) fn open_code_actions(&mut self) {
+        let items: Vec<PickerItem> = self
+            .editor
+            .code_actions()
+            .into_iter()
+            .map(|(title, kind)| PickerItem {
+                label: title,
+                detail: String::new(),
+                hint: kind.unwrap_or_default(),
+            })
+            .collect();
+        let priority = (0..items.len()).collect();
+        self.picker = Some((
+            PickerKind::CodeActions,
+            Picker::new("Action…", items, priority, false),
+        ));
+        self.focus.push(Element::Picker);
+        self.blink.reset(Instant::now());
+        self.request_redraw();
+    }
+
     /// Lance (ou relance) l'indexation des fichiers du projet, ou du dossier courant sans projet.
     pub(super) fn refresh_file_index(&mut self) {
         let root = match self.editor.project() {
@@ -295,6 +319,10 @@ impl App {
                     "file open",
                     &["--preview".to_owned(), path.to_string_lossy().into_owned()],
                 );
+                self.after_command(result, Instant::now());
+            }
+            PickerKind::CodeActions => {
+                let result = self.editor.run("lsp code-action", &[index.to_string()]);
                 self.after_command(result, Instant::now());
             }
             PickerKind::WorkspaceSymbols => {
