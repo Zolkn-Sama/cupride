@@ -226,6 +226,69 @@ mod tests {
         !editor.lsp.documents.is_empty()
     }
 
+    /// `contentChanges` des `didChange` reçus.
+    fn changes(received: &Received) -> Vec<serde_json::Value> {
+        received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, _)| m == "textDocument/didChange")
+            .map(|(_, p)| p["contentChanges"].clone())
+            .collect()
+    }
+
+    fn incremental(encoding: &'static str) -> Vec<serde_json::Value> {
+        let received = Received::default();
+        let (launch, _) = launcher(received.clone(), encoding, Vec::new());
+        let mut editor = Editor::new();
+        editor.lsp_mut().set_launcher(launch);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.c"), "int 😀;\n").unwrap();
+        editor.open(dir.path().join("a.c")).unwrap();
+        wait_until(&mut editor, |e| running(e));
+        // Après l'emoji, sur deux curseurs (une transaction de deux modifications).
+        editor.execute("edit goto 1:7").unwrap();
+        editor.execute("edit insert 'x'").unwrap();
+        editor.execute("edit goto 2:1").unwrap();
+        editor.execute("edit add-cursor up").unwrap();
+        editor.execute("edit insert '𝄞'").unwrap();
+        wait_until(&mut editor, |_| changes(&received).len() == 2);
+        // Rechargé depuis le disque : texte complet.
+        editor.execute("file reload --force").unwrap();
+        wait_until(&mut editor, |_| changes(&received).len() == 3);
+        changes(&received)
+    }
+
+    #[test]
+    fn modifications_incrementales_en_utf16_et_utf8() {
+        use serde_json::json;
+        let pos = |line: u64, character: u64| json!({"line": line, "character": character});
+        let utf16 = incremental("utf-16");
+        // Après « int 😀; » : l'emoji compte 2 unités UTF-16, 4 octets.
+        assert_eq!(
+            utf16[0],
+            json!([{ "range": {"start": pos(0, 7), "end": pos(0, 7)}, "text": "x" }])
+        );
+        assert_eq!(
+            utf16[1],
+            json!([
+                { "range": {"start": pos(0, 0), "end": pos(0, 0)}, "text": "𝄞" },
+                { "range": {"start": pos(1, 0), "end": pos(1, 0)}, "text": "𝄞" },
+            ]),
+            "seconde modification exprimée après la première (même ligne, rien ne bouge avant elle)"
+        );
+        assert_eq!(
+            utf16[2],
+            json!([{ "text": "int 😀;\n" }]),
+            "rechargement : texte complet"
+        );
+        let utf8 = incremental("utf-8");
+        assert_eq!(
+            utf8[0],
+            json!([{ "range": {"start": pos(0, 9), "end": pos(0, 9)}, "text": "x" }])
+        );
+    }
+
     #[test]
     fn serveur_introuvable() {
         let mut editor = Editor::new();

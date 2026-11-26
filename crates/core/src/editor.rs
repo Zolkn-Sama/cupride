@@ -465,11 +465,11 @@ impl Editor {
         for id in closed {
             close(lsp, id);
         }
-        for (id, document) in documents.iter() {
+        for (id, document) in documents.iter_mut() {
             let target = document
                 .path()
                 .zip(document.language())
-                .and_then(|(path, language)| Some((path, spec_for(config, language)?)));
+                .and_then(|(path, language)| Some((path.to_owned(), spec_for(config, language)?)));
             if let Some(open) = lsp.documents.get(&id).cloned() {
                 let same = target.as_ref().is_some_and(|(path, spec)| {
                     open.path == *path && open.server.language == spec.language
@@ -481,20 +481,33 @@ impl Editor {
                     let mut open = open;
                     if open.revision != document.revision() {
                         open.revision = document.revision();
-                        server.notify(
-                            "textDocument/didChange",
-                            json!({
-                                "textDocument": { "uri": open.uri, "version": open.revision },
-                                "contentChanges": [{ "text": document.buffer().to_string() }],
-                            }),
-                        );
+                        let changes = document.take_lsp_changes();
+                        let encoding = server.encoding;
+                        let content: Vec<serde_json::Value> = match (server.sync_kind(), changes) {
+                            // Le serveur ne veut pas des modifications.
+                            (0, _) => Vec::new(),
+                            (2, Some(changes)) => {
+                                changes.iter().map(|c| c.to_json(encoding)).collect()
+                            }
+                            _ => vec![json!({ "text": document.buffer().to_string() })],
+                        };
+                        if !content.is_empty() {
+                            server.notify(
+                                "textDocument/didChange",
+                                json!({
+                                    "textDocument": { "uri": open.uri, "version": open.revision },
+                                    "contentChanges": content,
+                                }),
+                            );
+                        }
                     }
                     if open.saves != document.save_count() {
                         open.saves = document.save_count();
-                        server.notify(
-                            "textDocument/didSave",
-                            json!({ "textDocument": { "uri": open.uri } }),
-                        );
+                        let mut params = json!({ "textDocument": { "uri": open.uri } });
+                        if server.save_includes_text() {
+                            params["text"] = json!(document.buffer().to_string());
+                        }
+                        server.notify("textDocument/didSave", params);
                     }
                     lsp.documents.insert(id, open);
                     continue;
@@ -507,13 +520,14 @@ impl Editor {
             };
             let key = ServerKey {
                 language: spec.language.clone(),
-                root: root_for(&spec, path, project.as_deref()),
+                root: root_for(&spec, &path, project.as_deref()),
             };
             let server = lsp.ensure(&key, &spec);
             if matches!(server.state, ServerState::Stopped(_)) {
                 continue;
             }
-            let uri = uri::path_to_uri(path);
+            let uri = uri::path_to_uri(&path);
+            document.track_lsp_changes();
             server.notify(
                 "textDocument/didOpen",
                 json!({
@@ -530,7 +544,7 @@ impl Editor {
                 OpenDocument {
                     server: key,
                     uri,
-                    path: path.to_owned(),
+                    path,
                     revision: document.revision(),
                     saves: document.save_count(),
                 },

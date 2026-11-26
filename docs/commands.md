@@ -296,6 +296,11 @@ s'il contient le fichier, sinon le plus proche dossier parent qui contient un ma
 (`typescript-language-server`), Go (`gopls`), Markdown (`marksman`), TOML (`taplo`), JSON,
 Shell, Lua, Zig ; un autre se règle avec `[languages.<Nom>] lsp_command`.
 
+Les documents sont annoncés au serveur à l'ouverture, puis chaque modification lui est envoyée
+seule (plage et texte), dans l'encodage négocié : UTF-8 si le serveur le propose, sinon UTF-16
+(celui du protocole par défaut). Le texte complet n'est renvoyé qu'après un rechargement depuis le
+disque, une transaction de plus de 512 modifications, ou à un serveur qui le demande.
+
 Un serveur introuvable est signalé avec la façon de l'installer. Un serveur qui plante est
 relancé, trois fois au plus en trois minutes ; ensuite il reste arrêté jusqu'à `lsp restart`. À
 la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `exit`).
