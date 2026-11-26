@@ -9,6 +9,7 @@ members = [
     "crates/ui",
     "crates/ipc",
     "crates/syntax",
+    "crates/lsp",
     "tools/repl",
 ]
 default-members = ["app"]
@@ -31,6 +32,7 @@ cupride-render = { path = "crates/render" }
 cupride-ui = { path = "crates/ui" }
 cupride-ipc = { path = "crates/ipc" }
 cupride-syntax = { path = "crates/syntax" }
+cupride-lsp = { path = "crates/lsp" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
 anyhow = "1.0.100"
