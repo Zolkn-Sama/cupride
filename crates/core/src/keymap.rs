@@ -578,6 +578,7 @@ pub fn default_bindings(platform: Platform) -> Vec<(&'static str, &'static str)>
         ("ctrl+space", "completion trigger"),
         ("mod+k mod+i", "lsp hover"),
         ("f12", "lsp definition"),
+        ("shift+alt+f", "lsp format"),
         ("f2", "ui rename"),
         ("mod+.", "lsp code-actions"),
         ("mod+f12", "lsp implementation"),

@@ -114,6 +114,12 @@ pub(crate) enum Pending {
     CodeActionResolve,
     /// Commande exécutée par le serveur (`workspace/executeCommand`).
     ExecuteCommand,
+    /// Mise en forme du document à la révision `revision` ; enregistré ensuite si `save`.
+    Format {
+        document: DocumentId,
+        revision: u64,
+        save: bool,
+    },
     /// Informations de survol à la position `offset` du document.
     Hover {
         document: DocumentId,

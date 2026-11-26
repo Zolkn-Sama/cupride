@@ -1875,12 +1875,17 @@ impl ApplicationHandler<AppEvent> for App {
             .then(|| self.last_backup + BACKUP_INTERVAL);
         let blink = self.focused.then(|| self.blink.next_change(now)).flatten();
         self.hover_due(now);
+        // Mise en forme avant enregistrement trop longue : enregistré tel quel.
+        if self.editor.lsp_timeouts(now) {
+            self.after_any_command(now);
+        }
         let wake = [
             self.close_guard.deadline(),
             blink,
             self.toasts.next_expiry(),
             backup,
             self.hover_wait.map(|(_, deadline)| deadline),
+            self.editor.lsp_deadline(),
         ]
         .into_iter()
         .flatten()

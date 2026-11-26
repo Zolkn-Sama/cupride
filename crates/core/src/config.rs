@@ -55,6 +55,10 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # déclenchent (« . », « :: »…) et avec Ctrl+Espace.
 # completion_auto = true
 
+# Mise en forme par le serveur de langage avant chaque enregistrement (aussi par langage :
+# [languages.Rust] format_on_save = true).
+# format_on_save = false
+
 [font]
 # Famille de police : "monospace" (police à chasse fixe du système) ou un nom de famille
 # installée, par exemple "JetBrains Mono" ou "Fira Code" (ligatures).
@@ -205,6 +209,8 @@ pub struct EditorConfig {
     /// Complétion proposée pendant la frappe d'un mot (sinon : caractères déclencheurs et
     /// Ctrl+Espace).
     pub completion_auto: bool,
+    /// Mise en forme par le serveur de langage avant chaque enregistrement.
+    pub format_on_save: bool,
 }
 
 impl Default for EditorConfig {
@@ -217,6 +223,7 @@ impl Default for EditorConfig {
             indent_width: 4,
             auto_close: true,
             completion_auto: true,
+            format_on_save: false,
         }
     }
 }
@@ -417,6 +424,14 @@ impl Config {
         )
     }
 
+    /// Mise en forme avant l'enregistrement pour le langage `language`.
+    pub fn format_on_save_for(&self, language: Option<&str>) -> bool {
+        language
+            .and_then(|l| self.languages.get(l))
+            .and_then(|l| l.format_on_save)
+            .unwrap_or(self.editor.format_on_save)
+    }
+
     /// Fermeture automatique des paires pour le langage `language`.
     pub fn auto_close_for(&self, language: Option<&str>) -> bool {
         language
@@ -508,10 +523,12 @@ pub struct LanguageConfig {
     pub lsp_command: Option<String>,
     /// Arguments du serveur de langage.
     pub lsp_args: Option<Vec<String>>,
+    /// Mise en forme avant l'enregistrement, à la place de `[editor] format_on_save`.
+    pub format_on_save: Option<bool>,
 }
 
 /// Clés connues d'une section `[languages.<Nom>]`.
-const LANGUAGE_KEYS: [&str; 9] = [
+const LANGUAGE_KEYS: [&str; 10] = [
     "indent_style",
     "indent_width",
     "comment",
@@ -521,6 +538,7 @@ const LANGUAGE_KEYS: [&str; 9] = [
     "lsp",
     "lsp_command",
     "lsp_args",
+    "format_on_save",
 ];
 
 /// Configuration complète.
@@ -565,6 +583,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 12] = [
             "indent_width",
             "auto_close",
             "completion_auto",
+            "format_on_save",
         ],
     ),
     ("languages", &[]),

@@ -360,6 +360,7 @@ ouvre, Espace ou un clic en aperçu).
 |---|---|
 | `ui rename` | Ouvre la ligne de commande préremplie avec `lsp rename` et le symbole sous le curseur (`F2`). |
 | `lsp rename <nom> [--apply]` | Renomme le symbole sous le curseur dans tout le projet. Les modifications s'affichent d'abord dans le panneau des références (chaque ligne telle qu'elle deviendra) ; `--apply` les fait tout de suite. |
+| `lsp format` | Met en forme le document, ou la sélection, par le serveur de langage (`Maj+Alt+F`). Avec `format_on_save` (`[editor]` ou `[languages.<Nom>]`), `file save` met en forme puis enregistre ; sans réponse du serveur en 2 s, le document est enregistré tel quel. |
 | `lsp apply` | Fait les modifications en aperçu. |
 | `lsp discard` | Les abandonne. |
 | `lsp code-actions` | Actions de code au curseur (corrections proposées par les diagnostics, réécritures) dans un sélecteur (`mod+.`). |
