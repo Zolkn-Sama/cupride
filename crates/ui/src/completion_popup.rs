@@ -96,6 +96,7 @@ impl CompletionPopup {
                 lines.push(TooltipLine {
                     text: detail.clone(),
                     color: None,
+                    spans: Vec::new(),
                 });
             }
             if let Some(documentation) = &item.documentation {

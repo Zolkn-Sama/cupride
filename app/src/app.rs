@@ -187,6 +187,10 @@ pub(crate) struct App {
     /// Infobulle du survol, et ce qu'elle montre.
     tooltip: Option<cupride_ui::Tooltip>,
     hover_key: Option<hover::HoverKey>,
+    /// Position survolée par la souris, et quand interroger le serveur si elle y reste.
+    hover_wait: Option<((cupride_core::DocumentId, usize), Instant)>,
+    /// Position dont les informations ont été demandées au serveur.
+    hover_requested: Option<(cupride_core::DocumentId, usize)>,
     /// Barre de recherche, quand elle est ouverte.
     find: Option<FindBar>,
     /// Recherches en arrière-plan.
@@ -297,6 +301,8 @@ impl App {
             completion: None,
             tooltip: None,
             hover_key: None,
+            hover_wait: None,
+            hover_requested: None,
             completion_popup: None,
             picker: None,
             find: None,
@@ -1673,6 +1679,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Lsp => {
                 if self.editor.poll_lsp() {
                     self.after_any_command(Instant::now());
+                    self.refresh_tooltip();
                     self.redraw_all();
                 }
             }
@@ -1863,11 +1870,13 @@ impl ApplicationHandler<AppEvent> for App {
             .needs_backup()
             .then(|| self.last_backup + BACKUP_INTERVAL);
         let blink = self.focused.then(|| self.blink.next_change(now)).flatten();
+        self.hover_due(now);
         let wake = [
             self.close_guard.deadline(),
             blink,
             self.toasts.next_expiry(),
             backup,
+            self.hover_wait.map(|(_, deadline)| deadline),
         ]
         .into_iter()
         .flatten()

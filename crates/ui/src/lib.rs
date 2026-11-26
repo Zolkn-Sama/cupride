@@ -47,6 +47,7 @@ mod history;
 mod label;
 pub mod layout;
 mod locations_view;
+mod markdown;
 mod mouse;
 mod panels;
 mod picker;
@@ -72,6 +73,7 @@ pub use gutter::GutterMarker;
 pub use history::{CommandHistory, HISTORY_LIMIT};
 pub use label::Label;
 pub use locations_view::{LocationsView, severity_color};
+pub use markdown::markdown_lines;
 pub use mouse::{ClickCounter, ClickModifiers, MULTI_CLICK_DELAY, MouseSelection};
 pub use panels::{
     PanelContext, PanelView, PanelViews, Tab, ViewAction, ViewFactory, ViewRegistry, Zone,

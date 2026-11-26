@@ -215,6 +215,7 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `split down` | `Ctrl+K Ctrl+\` | `Cmd+K Cmd+\` |
 | `explorer show` | `Ctrl+Maj+E` | `Cmd+Maj+E` |
 | `completion trigger` | `Ctrl+Espace` | `Ctrl+Espace` |
+| `lsp hover` | `Ctrl+K Ctrl+I` | `Cmd+K Cmd+I` |
 | `diagnostic next` | `F8` | `F8` |
 | `diagnostic previous` | `Maj+F8` | `Maj+F8` |
 | `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |

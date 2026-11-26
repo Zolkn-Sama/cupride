@@ -12,11 +12,14 @@ const MAX_LINES: usize = 24;
 /// Caractères au plus par ligne, avant de la couper.
 const MAX_CHARS: usize = 90;
 
-/// Une ligne d'infobulle, avec sa couleur (celle du texte sinon).
-#[derive(Debug, Clone, PartialEq)]
+/// Une ligne d'infobulle, avec sa couleur (celle du texte sinon), et des plages colorées
+/// (code coloré, code en ligne).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TooltipLine {
     pub text: String,
     pub color: Option<Color>,
+    /// Plages colorées, en octets, triées. Une ligne qui en a n'est pas coupée.
+    pub spans: Vec<(std::ops::Range<usize>, Color)>,
 }
 
 impl TooltipLine {
@@ -24,13 +27,25 @@ impl TooltipLine {
     pub fn plain(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            color: None,
+            ..Self::default()
+        }
+    }
+
+    /// Ligne d'une couleur.
+    pub fn colored(text: impl Into<String>, color: Color) -> Self {
+        Self {
+            text: text.into(),
+            color: Some(color),
+            spans: Vec::new(),
         }
     }
 }
 
 /// Coupe `text` en lignes de [`MAX_CHARS`] caractères au plus, aux espaces si possible.
 fn wrap(text: &str) -> Vec<String> {
+    if text.is_empty() {
+        return vec![String::new()];
+    }
     let mut lines = Vec::new();
     for paragraph in text.lines() {
         let mut current = String::new();
@@ -73,10 +88,18 @@ impl Tooltip {
         let mut wrapped: Vec<TooltipLine> = lines
             .into_iter()
             .flat_map(|line| {
+                if !line.spans.is_empty() {
+                    return vec![line];
+                }
                 let color = line.color;
                 wrap(&line.text)
                     .into_iter()
-                    .map(move |text| TooltipLine { text, color })
+                    .map(|text| TooltipLine {
+                        text,
+                        color,
+                        spans: Vec::new(),
+                    })
+                    .collect()
             })
             .collect();
         if wrapped.len() > MAX_LINES {
@@ -106,7 +129,13 @@ impl Tooltip {
     pub fn prepare(&mut self, text: &mut TextSystem, style: &Style, window: Rect) {
         self.labels.resize_with(self.lines.len(), Label::default);
         for (label, line) in self.labels.iter_mut().zip(&self.lines) {
-            label.set(text, &line.text, &style.family, style.metrics());
+            label.set_spans(
+                text,
+                &line.text,
+                &line.spans,
+                &style.family,
+                style.metrics(),
+            );
         }
         let padding = style.px(8.0);
         let width = self.labels.iter().map(Label::width).fold(0.0, f32::max) + 2.0 * padding;
@@ -163,6 +192,7 @@ mod tests {
         let long = "mot ".repeat(40);
         let lines = wrap(&format!("court\n{long}"));
         assert_eq!(lines[0], "court");
+        assert_eq!(wrap(""), [""], "ligne vide gardée");
         assert!(lines.len() > 2);
         assert!(lines.iter().all(|l| l.chars().count() <= MAX_CHARS));
         let word = "x".repeat(200);

@@ -633,6 +633,7 @@ fn diagnostics() {
         vec![TooltipLine {
             text: "erreur : identifiant 'x' non déclaré (clang)".to_owned(),
             color: Some(theme.error),
+            spans: Vec::new(),
         }],
         anchor,
     );
@@ -707,4 +708,46 @@ fn completion() {
         .expect("rendu");
     let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
     save_png("completion", (width, height), &pixels);
+}
+
+/// Infobulle de survol : Markdown rendu, bloc de code coloré par sa grammaire.
+#[test]
+fn survol() {
+    use cupride_ui::{Tooltip, markdown_lines};
+
+    let gpu = match Gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            eprintln!("test ignoré, pas de GPU : {error}");
+            return;
+        }
+    };
+    let (width, height) = (620_u32, 240_u32);
+    let target = OffscreenTarget::new(&gpu, width, height);
+    let mut renderer = Renderer::new(&gpu, OFFSCREEN_FORMAT);
+    let mut text = TextSystem::new();
+    let mut document = Document::from_text("let n = v.len();\n");
+    document.set_selections(Selections::cursor(10));
+    let theme = Theme::default();
+    let mut view = EditorView::new(ViewSettings::default(), 1.0);
+    view.set_bounds(Rect::new(0.0, 0.0, width as f32, height as f32));
+    view.prepare(&mut text, &document);
+    let markdown = "```rust\npub const fn len(&self) -> usize\n```\n\n---\n\nRenvoie le **nombre** d'éléments du vecteur, aussi appelé sa `longueur`.\n\n# Exemples\n\n- voir [`Vec::is_empty`](https://doc.rust-lang.org)";
+    let anchor = view
+        .offset_rect(document.buffer(), 10)
+        .expect("position affichée");
+    let mut tooltip = Tooltip::new(markdown_lines(markdown, &theme), anchor);
+    let style = view.style();
+    tooltip.prepare(
+        &mut text,
+        &style,
+        Rect::new(0.0, 0.0, width as f32, height as f32),
+    );
+    let mut frame = view.frame(&theme, &document, true);
+    tooltip.draw(frame.push_layer(), &style, &theme);
+    renderer
+        .render(&gpu, &mut text, &target.view, target.size(), &frame)
+        .expect("rendu");
+    let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
+    save_png("survol", (width, height), &pixels);
 }

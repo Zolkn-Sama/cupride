@@ -21,7 +21,130 @@ pub(crate) struct Target {
     pub(crate) capabilities: Value,
 }
 
+/// Informations de survol d'un serveur : type, documentation…
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hover {
+    /// Document et position du survol (début du mot survolé si le serveur le précise).
+    pub document: DocumentId,
+    pub offset: usize,
+    /// Contenu, en Markdown.
+    pub markdown: String,
+    /// Demandées par la souris (sinon par le clavier, au curseur).
+    pub from_mouse: bool,
+}
+
+/// Contenu d'un survol LSP (`MarkupContent`, `MarkedString` ou liste) en Markdown.
+fn hover_markdown(contents: &Value) -> String {
+    match contents {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(hover_markdown)
+            .filter(|t| !t.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n"),
+        Value::Object(object) => {
+            let value = object
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match object.get("language").and_then(Value::as_str) {
+                Some(language) => format!("```{language}\n{value}\n```"),
+                None => value.to_owned(),
+            }
+        }
+        _ => String::new(),
+    }
+}
+
 impl Editor {
+    /// Informations de survol reçues.
+    pub fn hover(&self) -> Option<&Hover> {
+        self.hover.as_ref()
+    }
+
+    /// Oublie les informations de survol (et ignore celles en route).
+    pub fn clear_hover(&mut self) {
+        self.hover = None;
+        self.hover_generation += 1;
+    }
+
+    /// Demande les informations de survol à la position `offset` du document `document`
+    /// (`from_mouse` : sous la souris). Sans serveur, ne fait rien (`false`).
+    pub fn request_hover(&mut self, document: DocumentId, offset: usize, from_mouse: bool) -> bool {
+        let Some(target) = self.lsp_target(document) else {
+            return false;
+        };
+        if target.capabilities["hoverProvider"].is_null()
+            || target.capabilities["hoverProvider"] == Value::Bool(false)
+        {
+            return false;
+        }
+        let Some(position) = self
+            .document(document)
+            .and_then(|d| position_at(d.buffer(), offset))
+        else {
+            return false;
+        };
+        self.hover_generation += 1;
+        let params = json!({
+            "textDocument": { "uri": target.uri },
+            "position": position.to_json(target.encoding),
+        });
+        let pending = Pending::Hover {
+            document,
+            offset,
+            generation: self.hover_generation,
+            from_mouse,
+        };
+        self.lsp_send(&target.key, "textDocument/hover", params, pending)
+    }
+
+    /// Réponse à une demande de survol.
+    pub(crate) fn hover_answer(
+        &mut self,
+        document: DocumentId,
+        offset: usize,
+        generation: u64,
+        from_mouse: bool,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.hover_generation {
+            return;
+        }
+        let Ok(value) = result else {
+            return;
+        };
+        let markdown = hover_markdown(&value["contents"]);
+        if markdown.trim().is_empty() {
+            self.hover = None;
+            if !from_mouse {
+                self.notify(
+                    crate::notifications::Level::Info,
+                    "aucune information à cet endroit",
+                );
+            }
+            return;
+        }
+        let encoding = self
+            .lsp
+            .documents
+            .get(&document)
+            .and_then(|open| self.lsp.servers.get(&open.server))
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let start = self
+            .document(document)
+            .and_then(|d| range_of(d.buffer(), &value["range"], encoding))
+            .map_or(offset, |r| r.start);
+        self.hover = Some(Hover {
+            document,
+            offset: start,
+            markdown,
+            from_mouse,
+        });
+    }
+
     /// Serveur prêt du document `id`, après lui avoir annoncé les dernières modifications.
     pub(crate) fn lsp_target(&mut self, id: DocumentId) -> Option<Target> {
         self.sync_lsp();

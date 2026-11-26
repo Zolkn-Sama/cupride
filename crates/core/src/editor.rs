@@ -90,6 +90,10 @@ pub struct Editor {
     pub(crate) completion: Option<crate::completion::Completion>,
     /// Numéro de la dernière demande de complétion : les réponses plus anciennes sont ignorées.
     pub(crate) completion_generation: u64,
+    /// Informations de survol reçues.
+    pub(crate) hover: Option<crate::lsp::features::Hover>,
+    /// Numéro de la dernière demande de survol.
+    pub(crate) hover_generation: u64,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
     last_copy: Option<LastCopy>,
     /// Zoom de l'interface (1 : taille normale), multiplié par l'échelle de l'écran.
@@ -181,6 +185,8 @@ impl Editor {
             diagnostics: crate::diagnostics::Diagnostics::default(),
             completion: None,
             completion_generation: 0,
+            hover: None,
+            hover_generation: 0,
             last_copy: None,
             zoom: 1.0,
             wrap_override: None,
@@ -596,6 +602,12 @@ impl Editor {
                 document,
                 generation,
             } => self.completion_answer(&answer.server, document, generation, answer.result),
+            Pending::Hover {
+                document,
+                offset,
+                generation,
+                from_mouse,
+            } => self.hover_answer(document, offset, generation, from_mouse, answer.result),
             Pending::CompletionResolve { generation, index } => {
                 if let (Some(completion), Ok(value)) = (&mut self.completion, &answer.result)
                     && generation == self.completion_generation

@@ -309,6 +309,7 @@ la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `ex
 |---|---|
 | `lsp status` | État de chaque serveur : langage, racine, état, programme, pid, encodage des positions, documents. |
 | `lsp restart [langage]` | Relance les serveurs du langage du document actif (ou du langage donné) ; ses documents lui sont réannoncés. |
+| `lsp hover` | Type et documentation du symbole sous le curseur, dans une infobulle (`mod+k mod+i`). Avec la souris : arrêtée une demi-seconde sur un symbole. Le Markdown est rendu (titres, listes, code en ligne, liens), et les blocs de code sont colorés par leur grammaire. Une touche ferme l'infobulle. |
 | `lsp trace [on\|off\|toggle]` | Journal du trafic avec les serveurs, dans le journal de CuprIDE (cible `cupride_lsp::trafic`). Aussi : `[lsp] trace`. |
 
 ## `completion` — complétion
