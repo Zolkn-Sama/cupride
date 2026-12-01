@@ -121,6 +121,7 @@ fn type_text(editor: &mut Editor, args: &clap::ArgMatches) -> CommandResult {
     let mut chars = text.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
         editor.completion_after_typing(c);
+        editor.signature_after_typing(c);
     }
     Ok(output)
 }

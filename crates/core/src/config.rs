@@ -99,6 +99,9 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Règles verticales aux colonnes indiquées, par exemple [80, 100].
 # rulers = []
 
+# Indices du serveur de langage dans le texte : types déduits, noms des paramètres.
+# inlay_hints = true
+
 [notifications]
 # Durée d'affichage des informations et avertissements, en millisecondes. 0 : jusqu'à un clic.
 # timeout_ms = 4000
@@ -292,6 +295,9 @@ pub struct ViewConfig {
     pub line_endings: bool,
     /// Règles verticales, aux colonnes indiquées.
     pub rulers: Vec<usize>,
+    /// Indices du serveur de langage affichés dans le texte (types déduits, noms des
+    /// paramètres).
+    pub inlay_hints: bool,
 }
 
 impl Default for ViewConfig {
@@ -306,6 +312,7 @@ impl Default for ViewConfig {
             whitespace: false,
             line_endings: false,
             rulers: Vec::new(),
+            inlay_hints: true,
         }
     }
 }
@@ -600,6 +607,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 12] = [
             "whitespace",
             "line_endings",
             "rulers",
+            "inlay_hints",
         ],
     ),
     ("notifications", &["timeout_ms", "error_timeout_ms"]),

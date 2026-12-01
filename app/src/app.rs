@@ -184,6 +184,8 @@ pub(crate) struct App {
     completion: Option<CompletionCycle>,
     /// Sélecteur ouvert (palette de commandes…).
     picker: Option<(PickerKind, Picker)>,
+    /// Aide à la signature affichée, et ce qu'elle montre.
+    signature_tooltip: Option<(String, cupride_ui::Tooltip)>,
     /// Fenêtre des propositions de complétion, si elle est affichée.
     completion_popup: Option<cupride_ui::CompletionPopup>,
     /// Infobulle du survol, et ce qu'elle montre.
@@ -307,6 +309,7 @@ impl App {
             hover_wait: None,
             hover_requested: None,
             completion_popup: None,
+            signature_tooltip: None,
             picker: None,
             find: None,
             search: SearchWorker::default(),
@@ -1601,6 +1604,59 @@ impl App {
         }
         if let Some(popup) = self.completion_popup.as_ref().filter(|_| current) {
             popup.draw(scene.push_layer(), &style, &self.theme);
+        }
+        // Aide à la signature, au-dessus de la ligne (les propositions sont dessous).
+        let signature = self.editor.signature().filter(|_| current).and_then(|s| {
+            let document = self.editor.document(s.document)?;
+            let anchor = state
+                .editor_view(panel)?
+                .offset_rect(document.buffer(), s.offset)?;
+            Some((s.clone(), anchor))
+        });
+        match signature {
+            Some((signature, anchor)) => {
+                let key = format!(
+                    "{}{:?}{:?}",
+                    signature.label, signature.active, signature.overload
+                );
+                if self
+                    .signature_tooltip
+                    .as_ref()
+                    .is_none_or(|(k, _)| *k != key)
+                {
+                    let mut first = cupride_ui::TooltipLine::plain(signature.label.clone());
+                    if let Some(active) = signature.active.clone() {
+                        first.spans = vec![(active, self.theme.accent)];
+                    } else {
+                        first.spans = vec![(0..0, self.theme.foreground)];
+                    }
+                    let mut lines = vec![first];
+                    if signature.overload.1 > 1 {
+                        lines.push(cupride_ui::TooltipLine::colored(
+                            format!("{}/{}", signature.overload.0 + 1, signature.overload.1),
+                            self.theme.muted,
+                        ));
+                    }
+                    if let Some(documentation) = &signature.documentation {
+                        lines.push(cupride_ui::TooltipLine::plain(""));
+                        lines.extend(cupride_ui::markdown_lines(documentation, &self.theme));
+                    }
+                    self.signature_tooltip = Some((key, cupride_ui::Tooltip::new(lines, anchor)));
+                }
+                if let Some((_, tooltip)) = &mut self.signature_tooltip {
+                    tooltip.prepare(&mut self.text, &style, parts[0]);
+                    let height = tooltip.area().height;
+                    let above = anchor.y - height - style.px(2.0);
+                    if above >= parts[0].y {
+                        let x = tooltip.area().x;
+                        tooltip.move_to(x, above);
+                    }
+                }
+            }
+            None => self.signature_tooltip = None,
+        }
+        if let Some((_, tooltip)) = self.signature_tooltip.as_ref().filter(|_| current) {
+            tooltip.draw(scene.push_layer(), &style, &self.theme);
         }
         if let Some(tooltip) = self.tooltip.as_mut().filter(|_| current) {
             tooltip.prepare(&mut self.text, &style, parts[0]);

@@ -113,18 +113,90 @@ struct CachedLine {
     /// Texte en cours de composition (IME) affiché dans cette ligne : position dans la ligne et
     /// longueur, en octets.
     preedit: Option<(usize, usize)>,
+    /// Indices du serveur de langage affichés dans la rangée : position dans le contenu et
+    /// longueur, en octets, triés.
+    hints: Vec<(usize, usize)>,
     buffer: Buffer,
 }
 
 impl CachedLine {
-    /// Abscisse de la position `index` du contenu de la ligne (en octets, sans le texte en
-    /// composition), depuis le bord gauche du texte.
-    fn x(&self, index: usize) -> f32 {
-        let index = match self.preedit {
-            Some((at, len)) if index >= at => index + len,
-            _ => index,
+    /// Texte inséré à l'affichage, dans l'ordre : (position dans le contenu, longueur). À une
+    /// même position, le texte en composition passe avant l'indice.
+    fn inserts(&self) -> Vec<(usize, usize)> {
+        let mut inserts: Vec<(usize, usize, bool)> = self
+            .hints
+            .iter()
+            .map(|&(at, len)| (at, len, true))
+            .collect();
+        if let Some((at, len)) = self.preedit {
+            inserts.push((at, len, false));
+        }
+        inserts.sort_by_key(|&(at, _, hint)| (at, hint));
+        inserts.into_iter().map(|(at, len, _)| (at, len)).collect()
+    }
+
+    /// Position dans le texte affiché de la position `index` du contenu. Le curseur reste
+    /// avant un indice placé à sa position, mais après le texte en composition.
+    fn shaped(&self, index: usize) -> usize {
+        let hints: usize = self
+            .hints
+            .iter()
+            .filter(|(at, _)| *at < index)
+            .map(|(_, len)| len)
+            .sum();
+        let preedit = match self.preedit {
+            Some((at, len)) if index >= at => len,
+            _ => 0,
         };
-        x_at(&self.buffer, index)
+        index + hints + preedit
+    }
+
+    /// Position dans le contenu de la position `shaped` du texte affiché ; dans un texte inséré,
+    /// sa position.
+    fn content_index(&self, shaped: usize) -> usize {
+        let mut extra = 0;
+        for (at, len) in self.inserts() {
+            let start = at + extra;
+            if shaped < start {
+                break;
+            }
+            if shaped < start + len {
+                return at;
+            }
+            extra += len;
+        }
+        shaped.saturating_sub(extra).min(self.len)
+    }
+
+    /// La position `shaped` du texte affiché est-elle dans un texte inséré ?
+    fn is_inserted(&self, shaped: usize) -> bool {
+        let mut extra = 0;
+        for (at, len) in self.inserts() {
+            let start = at + extra;
+            if shaped >= start && shaped < start + len {
+                return true;
+            }
+            extra += len;
+        }
+        false
+    }
+
+    /// Début du texte en composition dans le texte affiché.
+    fn preedit_start(&self) -> Option<(usize, usize)> {
+        let (at, len) = self.preedit?;
+        let hints: usize = self
+            .hints
+            .iter()
+            .filter(|(h, _)| *h < at)
+            .map(|(_, l)| l)
+            .sum();
+        Some((at + hints, len))
+    }
+
+    /// Abscisse de la position `index` du contenu de la ligne (en octets, sans le texte
+    /// inséré), depuis le bord gauche du texte.
+    fn x(&self, index: usize) -> f32 {
+        x_at(&self.buffer, self.shaped(index))
     }
 }
 
@@ -319,52 +391,66 @@ impl EditorView {
     }
 
     /// Couleur de chaque morceau d'une rangée : `start` et `len` sont la place de la rangée dans
-    /// le document ; `preedit`, le texte en composition inséré dans son contenu. Les plages
-    /// renvoyées couvrent tout le contenu, texte en composition compris (sans couleur).
+    /// le document ; `inserts`, le texte inséré à l'affichage (position dans le contenu,
+    /// longueur, couleur), dans l'ordre. Les plages renvoyées couvrent tout le texte affiché.
     fn row_colors(
         &self,
         start: usize,
         len: usize,
-        preedit: Option<(usize, usize)>,
+        inserts: &[(usize, usize, Option<cupride_render::Color>)],
     ) -> Vec<(Range<usize>, Option<cupride_render::Color>)> {
-        let total = len + preedit.map_or(0, |(_, l)| l);
-        let mut runs = Vec::new();
-        let Some(colored) = &self.colored else {
-            return vec![(0..total, None)];
-        };
-        let end = start + len;
-        let first = colored.spans.partition_point(|(r, _)| r.end <= start);
-        let shift = |p: usize| match preedit {
-            Some((at, l)) if p >= at => p + l,
-            _ => p,
-        };
+        // Couleurs du contenu, en positions de la rangée.
+        let mut base: Vec<(Range<usize>, Option<cupride_render::Color>)> = Vec::new();
         let mut at = 0;
-        let mut push = |range: Range<usize>, color| {
-            if range.start > at {
-                runs.push((at..range.start, None));
-            }
-            if range.end > range.start {
-                at = range.end;
-                runs.push((range, color));
-            }
-        };
-        for (range, highlight) in colored.spans[first..].iter() {
-            if range.start >= end {
-                break;
-            }
-            let color = Some(syntax_color(&self.syntax_colors, *highlight));
-            let local = range.start.max(start) - start..range.end.min(end) - start;
-            match preedit {
-                // Le texte en composition coupe la plage : il reste sans couleur.
-                Some((p, _)) if local.start < p && p < local.end => {
-                    push(local.start..p, color);
-                    push(shift(p)..shift(local.end), color);
+        if let Some(colored) = &self.colored {
+            let end = start + len;
+            let first = colored.spans.partition_point(|(r, _)| r.end <= start);
+            for (range, highlight) in colored.spans[first..].iter() {
+                if range.start >= end {
+                    break;
                 }
-                _ => push(shift(local.start)..shift(local.end), color),
+                let local = range.start.max(start) - start..range.end.min(end) - start;
+                if local.start > at {
+                    base.push((at..local.start, None));
+                }
+                let from = local.start.max(at);
+                if local.end > from {
+                    base.push((
+                        from..local.end,
+                        Some(syntax_color(&self.syntax_colors, *highlight)),
+                    ));
+                    at = local.end;
+                }
             }
         }
-        if at < total {
-            runs.push((at..total, None));
+        if at < len {
+            base.push((at..len, None));
+        }
+        // Le texte inséré, intercalé.
+        let mut runs = Vec::new();
+        let mut shift = 0;
+        let mut pending = inserts.iter().peekable();
+        for (range, color) in base {
+            let mut from = range.start;
+            while let Some(&&(p, l, c)) = pending.peek() {
+                if p >= range.end {
+                    break;
+                }
+                if p > from {
+                    runs.push((from + shift..p + shift, color));
+                }
+                runs.push((p + shift..p + shift + l, c));
+                shift += l;
+                from = p.max(from);
+                pending.next();
+            }
+            if range.end > from {
+                runs.push((from + shift..range.end + shift, color));
+            }
+        }
+        for &(p, l, c) in pending {
+            runs.push((p + shift..p + shift + l, c));
+            shift += l;
         }
         runs
     }
@@ -725,9 +811,11 @@ impl EditorView {
             let segment = segments[index].clone();
             let last = index + 1 == segments.len();
             let start = line_start + segment.start;
-            let mut content = line_text[segment.clone()].to_owned();
-            let len = content.len();
-            // Le texte en composition est affiché à la place du curseur, sans être inséré.
+            let row_text = &line_text[segment.clone()];
+            let len = row_text.len();
+            // Texte inséré à l'affichage, sans être dans le document : le texte en composition
+            // au curseur, et les indices du serveur de langage.
+            let mut inserts: Vec<(usize, String, Option<cupride_render::Color>, bool)> = Vec::new();
             let mut preedit = None;
             let holds_head = head >= start && (head < start + len || (last && head == start + len));
             if line == head_line
@@ -735,12 +823,41 @@ impl EditorView {
                 && let Some(composing) = self.preedit.as_ref().filter(|p| !p.text.is_empty())
             {
                 let at = head.saturating_sub(start).min(len);
-                if content.is_char_boundary(at) {
-                    content.insert_str(at, &composing.text);
+                if row_text.is_char_boundary(at) {
+                    inserts.push((at, composing.text.clone(), None, false));
                     preedit = Some((at, composing.text.len()));
                 }
             }
-            let colors = self.row_colors(start, len, preedit);
+            let row_end = start + len;
+            let first_hint = document.inlay_hints().partition_point(|(o, _)| *o < start);
+            for (offset, label) in &document.inlay_hints()[first_hint..] {
+                if *offset > row_end || (*offset == row_end && !last) {
+                    break;
+                }
+                let at = offset - start;
+                if row_text.is_char_boundary(at) {
+                    inserts.push((at, label.clone(), Some(self.syntax_colors.comment), true));
+                }
+            }
+            inserts.sort_by_key(|(at, _, _, hint)| (*at, *hint));
+            let hints: Vec<(usize, usize)> = inserts
+                .iter()
+                .filter(|(.., hint)| *hint)
+                .map(|(at, text, ..)| (*at, text.len()))
+                .collect();
+            let mut content = String::with_capacity(len);
+            let mut from = 0;
+            for (at, text, ..) in &inserts {
+                content.push_str(&row_text[from..*at]);
+                content.push_str(text);
+                from = *at;
+            }
+            content.push_str(&row_text[from..]);
+            let spans: Vec<(usize, usize, Option<cupride_render::Color>)> = inserts
+                .iter()
+                .map(|(at, text, color, _)| (*at, text.len(), *color))
+                .collect();
+            let colors = self.row_colors(start, len, &spans);
             let hash = hash_line(&content, &colors);
             if let Some(cached) = self.lines.get_mut(&row)
                 && cached.hash == hash
@@ -750,6 +867,7 @@ impl EditorView {
                 cached.start = start;
                 cached.len = len;
                 cached.preedit = preedit;
+                cached.hints = hints;
                 continue;
             }
             let mut shaped = Buffer::new(text.font_system(), metrics);
@@ -778,6 +896,7 @@ impl EditorView {
                     start,
                     len,
                     preedit,
+                    hints,
                     buffer: shaped,
                 },
             );
@@ -1207,7 +1326,7 @@ impl EditorView {
         if let Some((cached, (at, len))) = self
             .lines
             .get(&head_line)
-            .and_then(|c| c.preedit.map(|p| (c, p)))
+            .and_then(|c| c.preedit_start().map(|p| (c, p)))
         {
             let thickness = self.scale.round().max(1.0);
             let left = x_at(&cached.buffer, at);
@@ -1293,16 +1412,10 @@ impl EditorView {
             if self.display.whitespace {
                 let content = cached.buffer.lines.first().map_or("", |l| l.text());
                 for (index, c) in content.char_indices() {
-                    if cached
-                        .preedit
-                        .is_some_and(|(at, len)| index >= at && index < at + len)
-                    {
+                    if cached.is_inserted(index) {
                         continue;
                     }
-                    let local = match cached.preedit {
-                        Some((at, len)) if index >= at + len => index - len,
-                        _ => index,
-                    };
+                    let local = cached.content_index(index);
                     let (left, right) = (cached.x(local), cached.x(local + c.len_utf8()));
                     let rect = match c {
                         ' ' => Rect::new(
@@ -1417,10 +1530,13 @@ impl EditorView {
         let index = offset.saturating_sub(cached.start);
         let x = match (cached.preedit, &self.preedit) {
             // Curseur principal pendant une composition : à la position indiquée par l'IME.
-            (Some((at, len)), Some(composing)) if index == at => x_at(
-                &cached.buffer,
-                at + composing.cursor.unwrap_or(len).min(len),
-            ),
+            (Some((at, len)), Some(composing)) if index == at => {
+                let start = cached.preedit_start().map_or(at, |(s, _)| s);
+                x_at(
+                    &cached.buffer,
+                    start + composing.cursor.unwrap_or(len).min(len),
+                )
+            }
             _ => cached.x(index),
         };
         Some(Rect::new(
@@ -1455,8 +1571,8 @@ impl EditorView {
                 range.end
             };
         };
-        let index = index_at(&cached.buffer, x - self.text_left()).min(cached.len);
-        cached.start + index
+        let index = cached.content_index(index_at(&cached.buffer, x - self.text_left()));
+        cached.start + index.min(cached.len)
     }
 
     /// Ligne dont le pli se bascule par un clic au point (`x`, `y`) : dans la colonne des
@@ -2094,6 +2210,46 @@ mod tests {
     }
 
     #[test]
+    fn indices_dans_le_texte() {
+        let mut text = TextSystem::new();
+        let mut document = Document::from_text("let x = f(1, 2);\n");
+        document.set_inlay_hints(vec![(5, ": i32".to_owned()), (10, "a: ".to_owned())]);
+        let mut view = EditorView::new(ViewSettings::default(), 1.0);
+        view.set_bounds(Rect::new(0.0, 0.0, 400.0, 200.0));
+        view.prepare(&mut text, &document);
+        let cached = &view.lines[&0];
+        let shown = cached
+            .buffer
+            .lines
+            .first()
+            .map(|l| l.text().to_owned())
+            .unwrap();
+        assert_eq!(shown, "let x: i32 = f(a: 1, 2);");
+        // Le curseur après « x » reste avant l'indice ; le caractère suivant est après.
+        assert_eq!(cached.shaped(5), 5);
+        assert_eq!(cached.shaped(6), 11);
+        assert!(cached.x(6) > cached.x(5) + 4.0 * view.column_width);
+        // Un clic sur un indice place le curseur à sa position.
+        assert_eq!(cached.content_index(8), 5);
+        assert_eq!(cached.content_index(17), 10, "dans « a: »");
+        assert_eq!(cached.content_index(18), 10, "« 1 » après l'indice");
+        assert!(cached.is_inserted(7) && !cached.is_inserted(4));
+        // Couleur des indices : celle des commentaires.
+        let comment = Theme::default().syntax.comment;
+        let glyph = cached
+            .buffer
+            .layout_runs()
+            .flat_map(|run| run.glyphs.iter())
+            .find(|g| g.start == 7)
+            .and_then(|g| g.color_opt)
+            .expect("couleur de l'indice");
+        assert_eq!(
+            (glyph.r(), glyph.g(), glyph.b()),
+            (comment.r, comment.g, comment.b)
+        );
+    }
+
+    #[test]
     fn couleurs_avec_texte_en_composition() {
         let mut view = EditorView::new(ViewSettings::default(), 1.0);
         let keyword = Theme::default().syntax.keyword;
@@ -2103,7 +2259,7 @@ mod tests {
             foldable: Vec::new(),
         });
         // Rangée « 0123456789 », texte en composition de 3 octets inséré en 4.
-        let runs = view.row_colors(0, 10, Some((4, 3)));
+        let runs = view.row_colors(0, 10, &[(4, 3, None)]);
         assert_eq!(
             runs,
             [
@@ -2115,7 +2271,7 @@ mod tests {
             ]
         );
         view.colored = None;
-        assert_eq!(view.row_colors(5, 4, None), [(0..4, None)]);
+        assert_eq!(view.row_colors(5, 4, &[]), [(0..4, None)]);
     }
 
     #[test]

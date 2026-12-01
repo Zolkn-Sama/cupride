@@ -120,6 +120,13 @@ pub(crate) enum Pending {
         revision: u64,
         save: bool,
     },
+    /// Aide à la signature au curseur, demande numéro `generation`.
+    Signature {
+        document: DocumentId,
+        generation: u64,
+    },
+    /// Indices du document à la révision `revision`.
+    InlayHints { document: DocumentId, revision: u64 },
     /// Informations de survol à la position `offset` du document.
     Hover {
         document: DocumentId,
