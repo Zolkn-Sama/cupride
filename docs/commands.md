@@ -310,6 +310,7 @@ la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `ex
 | `lsp status` | État de chaque serveur : langage, racine, état, programme, pid, encodage des positions, documents. |
 | `lsp restart [langage]` | Relance les serveurs du langage du document actif (ou du langage donné) ; ses documents lui sont réannoncés. |
 | `lsp hover` | Type et documentation du symbole sous le curseur, dans une infobulle (`mod+k mod+i`). Avec la souris : arrêtée une demi-seconde sur un symbole. Le Markdown est rendu (titres, listes, code en ligne, liens), et les blocs de code sont colorés par leur grammaire. Une touche ferme l'infobulle. |
+| `lsp signature` | Signature de l'appel sous le curseur, paramètre actif en couleur, et sa documentation (`mod+shift+espace`). Elle s'ouvre aussi seule après un caractère qui la déclenche (`(`, `,`…), suit la saisie des arguments, et se ferme quand le curseur quitte la ligne ou avec `Échap`. |
 | `lsp trace [on\|off\|toggle]` | Journal du trafic avec les serveurs, dans le journal de CuprIDE (cible `cupride_lsp::trafic`). Aussi : `[lsp] trace`. |
 
 ## `completion` — complétion
@@ -427,6 +428,7 @@ Voir [`configuration.md`](configuration.md) pour les options.
 | `view zoom-in` | Agrandit l'interface d'un cran (raccourcis `mod+=`, `mod+plus`). |
 | `view zoom-out` | Réduit l'interface d'un cran (`mod+-`). |
 | `view zoom-reset` | Revient à 100 % (`mod+0`). |
+| `view inlay-hints [on\|off\|toggle]` | Indices du serveur de langage dans le texte (types déduits, noms des paramètres), en gris, pour la session, à la place de `[view] inlay_hints`. Ils ne font pas partie du texte : le curseur les saute, un clic dessus place le curseur à leur position. |
 | `view wrap [on\|off\|toggle]` | Retour à la ligne visuel pour la session, à la place de l'option `[view] wrap` (`Alt+Z` sous Windows et Linux). |
 
 Crans : 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 et 300 %. Le zoom multiplie

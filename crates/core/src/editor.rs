@@ -107,6 +107,11 @@ pub struct Editor {
     pub(crate) pending_change: Option<crate::lsp::workspace_edit::WorkspaceChange>,
     /// Actions de code reçues : serveur, titre, action brute.
     pub(crate) code_actions: Vec<(crate::lsp::ServerKey, String, serde_json::Value)>,
+    /// Aide à la signature affichée, et numéro de sa dernière demande.
+    pub(crate) signature: Option<crate::lsp::features::SignatureHelp>,
+    pub(crate) signature_generation: u64,
+    /// Indices dans le texte imposés pour la session (`view inlay-hints`).
+    pub(crate) inlay_override: Option<bool>,
     /// Documents à enregistrer après leur mise en forme, au plus tard à l'instant donné.
     pub(crate) format_saves: Vec<(DocumentId, std::time::Instant)>,
     /// Commandes en cours d'exécution (une commande peut en lancer d'autres).
@@ -208,6 +213,9 @@ impl Editor {
             jumps: crate::navigation::Jumps::default(),
             command_depth: 0,
             format_saves: Vec::new(),
+            signature: None,
+            signature_generation: 0,
+            inlay_override: None,
             pending_change: None,
             code_actions: Vec::new(),
             references: crate::diagnostics::LocationList::default(),
@@ -476,6 +484,7 @@ impl Editor {
             self.track_jumps();
         }
         self.sync_lsp();
+        self.request_inlay_hints();
     }
 
     /// Serveurs de langage.
@@ -642,6 +651,7 @@ impl Editor {
         }
         // Serveurs relancés : leurs documents leur sont réannoncés.
         self.sync_lsp();
+        self.request_inlay_hints();
         changed
     }
 
@@ -686,6 +696,13 @@ impl Editor {
                 revision,
                 save,
             } => self.format_answer(&answer.server, document, revision, save, answer.result),
+            Pending::Signature {
+                document,
+                generation,
+            } => self.signature_answer(document, generation, answer.result),
+            Pending::InlayHints { document, revision } => {
+                self.inlay_hints_answer(&answer.server, document, revision, answer.result);
+            }
             Pending::Hover {
                 document,
                 offset,

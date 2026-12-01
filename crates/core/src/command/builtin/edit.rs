@@ -343,6 +343,10 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
             if editor.completion.take().is_some() {
                 return Ok(CommandOutput::None);
             }
+            if editor.signature.is_some() {
+                editor.close_signature();
+                return Ok(CommandOutput::None);
+            }
             let (_, document) = active(editor)?;
             if document.snippet.take().is_some() {
                 return Ok(CommandOutput::None);

@@ -375,6 +375,18 @@ impl Editor {
     /// Les propositions suivent la frappe : refiltrées, ou fermées si le curseur a quitté le mot.
     /// Un snippet dont le curseur a quitté les zones est fini.
     pub(crate) fn refresh_completion(&mut self) {
+        // L'aide à la signature suit le curseur sur sa ligne ; elle se ferme ailleurs.
+        if let Some(signature) = &self.signature {
+            let same_line = self.active_id() == Some(signature.document)
+                && self.document(signature.document).is_some_and(|d| {
+                    let buffer = d.buffer();
+                    let head = d.selections().primary().head;
+                    buffer.byte_to_line(head).ok() == buffer.byte_to_line(signature.offset).ok()
+                });
+            if !same_line {
+                self.close_signature();
+            }
+        }
         if let Some(id) = self.active_id()
             && let Some(document) = self.document_mut(id)
             && let Some(snippet) = &document.snippet
@@ -1328,5 +1340,320 @@ impl Editor {
             self.flush_events();
         }
         !expired.is_empty()
+    }
+}
+
+// --- Aide à la signature et indices dans le texte ---
+
+/// Aide à la signature : la signature de l'appel en cours, et son paramètre actif.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureHelp {
+    pub document: DocumentId,
+    /// Position du curseur à la demande.
+    pub offset: usize,
+    /// Signature (`fn f(a: u8, b: u16)`).
+    pub label: String,
+    /// Paramètre actif, en octets dans `label`.
+    pub active: Option<std::ops::Range<usize>>,
+    /// Documentation du paramètre actif, puis de la signature (Markdown).
+    pub documentation: Option<String>,
+    /// Signatures proposées (surcharges) : rang de celle-ci, et nombre.
+    pub overload: (usize, usize),
+}
+
+/// Plage en octets dans `label` d'un paramètre LSP : texte (première occurrence) ou décalages
+/// UTF-16.
+fn parameter_range(label: &str, parameter: &Value) -> Option<std::ops::Range<usize>> {
+    match &parameter["label"] {
+        Value::String(text) => {
+            let start = label.find(text.as_str())?;
+            Some(start..start + text.len())
+        }
+        Value::Array(offsets) => {
+            let utf16 = |unit: u64| -> Option<usize> {
+                let mut units = 0u64;
+                for (index, c) in label.char_indices() {
+                    if units >= unit {
+                        return Some(index);
+                    }
+                    units += c.len_utf16() as u64;
+                }
+                (units >= unit).then_some(label.len())
+            };
+            Some(utf16(offsets.first()?.as_u64()?)?..utf16(offsets.get(1)?.as_u64()?)?)
+        }
+        _ => None,
+    }
+}
+
+impl Editor {
+    /// Aide à la signature affichée.
+    pub fn signature(&self) -> Option<&SignatureHelp> {
+        self.signature.as_ref()
+    }
+
+    /// Ferme l'aide à la signature.
+    pub fn close_signature(&mut self) {
+        self.signature = None;
+        self.signature_generation += 1;
+    }
+
+    /// Demande l'aide à la signature au curseur du document actif.
+    pub(crate) fn request_signature(&mut self, explicit: bool) -> Result<(), CommandError> {
+        let id = self.active_id().ok_or(CommandError::NoActiveDocument)?;
+        let Some(target) = self.lsp_target(id) else {
+            return if explicit {
+                Err(self.no_server_error())
+            } else {
+                Ok(())
+            };
+        };
+        if target.capabilities["signatureHelpProvider"].is_null() {
+            return if explicit {
+                Err(CommandError::Failed(format!(
+                    "le serveur de langage {} ne donne pas les signatures",
+                    target.key.language
+                )))
+            } else {
+                Ok(())
+            };
+        }
+        let Some(mut params) = self.position_params(id, &target) else {
+            return Ok(());
+        };
+        params["context"] = json!({
+            "triggerKind": if explicit { 1 } else { 2 },
+            "isRetrigger": self.signature.is_some(),
+        });
+        self.signature_generation += 1;
+        let pending = Pending::Signature {
+            document: id,
+            generation: self.signature_generation,
+        };
+        self.lsp_send(&target.key, "textDocument/signatureHelp", params, pending);
+        Ok(())
+    }
+
+    /// Le caractère `typed` vient d'être tapé : l'aide à la signature est demandée après un
+    /// caractère qui la déclenche, ou mise à jour si elle est ouverte.
+    pub(crate) fn signature_after_typing(&mut self, typed: char) {
+        let Some(id) = self.active_id() else {
+            return;
+        };
+        let Some(open) = self.lsp.documents.get(&id) else {
+            return;
+        };
+        let Some(server) = self.lsp.servers.get(&open.server) else {
+            return;
+        };
+        let provider = &server.capabilities["signatureHelpProvider"];
+        let listed = |key: &str| {
+            provider[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c.as_str() == Some(typed.encode_utf8(&mut [0; 4])))
+        };
+        if listed("triggerCharacters") || listed("retriggerCharacters") || self.signature.is_some()
+        {
+            let _ = self.request_signature(false);
+        }
+    }
+
+    /// Réponse à l'aide à la signature : vide, elle se ferme (le curseur a quitté l'appel).
+    pub(crate) fn signature_answer(
+        &mut self,
+        document: DocumentId,
+        generation: u64,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        if generation != self.signature_generation || self.active_id() != Some(document) {
+            return;
+        }
+        let value = result.unwrap_or(Value::Null);
+        let signatures = value["signatures"].as_array().cloned().unwrap_or_default();
+        let index = value["activeSignature"].as_u64().unwrap_or(0) as usize;
+        let Some(signature) = signatures.get(index).or(signatures.first()) else {
+            self.signature = None;
+            return;
+        };
+        let Some(label) = signature["label"].as_str().map(ToOwned::to_owned) else {
+            self.signature = None;
+            return;
+        };
+        let parameters = signature["parameters"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let active = signature["activeParameter"]
+            .as_u64()
+            .or(value["activeParameter"].as_u64())
+            .unwrap_or(0) as usize;
+        let parameter = parameters.get(active);
+        let mut documentation: Vec<String> = Vec::new();
+        if let Some(doc) = parameter.and_then(|p| documentation_text_value(&p["documentation"])) {
+            documentation.push(doc);
+        }
+        if let Some(doc) = documentation_text_value(&signature["documentation"]) {
+            documentation.push(doc);
+        }
+        let offset = self
+            .document(document)
+            .map_or(0, |d| d.selections().primary().head);
+        self.signature = Some(SignatureHelp {
+            document,
+            offset,
+            active: parameter.and_then(|p| parameter_range(&label, p)),
+            label,
+            documentation: (!documentation.is_empty()).then(|| documentation.join("\n\n")),
+            overload: (index.min(signatures.len() - 1), signatures.len()),
+        });
+    }
+
+    /// Indices dans le texte activés.
+    pub fn inlay_hints_enabled(&self) -> bool {
+        self.inlay_override
+            .unwrap_or(self.config().view.inlay_hints)
+    }
+
+    /// Demande les indices des documents dont le texte a changé depuis la dernière demande (un
+    /// seul en vol par document).
+    pub(crate) fn request_inlay_hints(&mut self) {
+        if !self.inlay_hints_enabled() {
+            return;
+        }
+        let ids: Vec<DocumentId> = self
+            .documents()
+            .filter(|(_, d)| d.inlay_requested != Some(d.revision()))
+            .map(|(id, _)| id)
+            .collect();
+        for id in ids {
+            let Some(open) = self.lsp.documents.get(&id).cloned() else {
+                continue;
+            };
+            let Some(server) = self.lsp.servers.get(&open.server) else {
+                continue;
+            };
+            if server.state != ServerState::Running {
+                continue;
+            }
+            let capability = &server.capabilities["inlayHintProvider"];
+            if capability.is_null() || *capability == Value::Bool(false) {
+                continue;
+            }
+            let encoding = server.encoding;
+            let Some(document) = self.document_mut(id) else {
+                continue;
+            };
+            let revision = document.revision();
+            let end = document.buffer().len_bytes();
+            let Some(range) = super::sync::lsp_range(document.buffer(), 0..end, encoding) else {
+                continue;
+            };
+            document.inlay_requested = Some(revision);
+            let params = json!({ "textDocument": { "uri": open.uri }, "range": range });
+            self.lsp_send(
+                &open.server,
+                "textDocument/inlayHint",
+                params,
+                Pending::InlayHints {
+                    document: id,
+                    revision,
+                },
+            );
+        }
+    }
+
+    /// Réponse aux indices : gardés si le texte n'a pas changé entre-temps (sinon redemandés).
+    pub(crate) fn inlay_hints_answer(
+        &mut self,
+        server: &ServerKey,
+        id: DocumentId,
+        revision: u64,
+        result: Result<Value, cupride_lsp::ResponseError>,
+    ) {
+        let encoding = self
+            .lsp
+            .servers
+            .get(server)
+            .map(|s| s.encoding)
+            .unwrap_or_default();
+        let Some(document) = self.document_mut(id) else {
+            return;
+        };
+        if document.revision() != revision {
+            // Périmés : une nouvelle demande partira.
+            document.inlay_requested = None;
+            return;
+        }
+        let Ok(Value::Array(items)) = result else {
+            return;
+        };
+        let hints = items
+            .iter()
+            .filter_map(|hint| {
+                let offset =
+                    super::sync::offset_of(document.buffer(), &hint["position"], encoding)?;
+                let label = match &hint["label"] {
+                    Value::String(text) => text.clone(),
+                    Value::Array(parts) => {
+                        parts.iter().filter_map(|p| p["value"].as_str()).collect()
+                    }
+                    _ => return None,
+                };
+                let left = if hint["paddingLeft"].as_bool() == Some(true) {
+                    " "
+                } else {
+                    ""
+                };
+                let right = if hint["paddingRight"].as_bool() == Some(true) {
+                    " "
+                } else {
+                    ""
+                };
+                Some((offset, format!("{left}{label}{right}")))
+            })
+            .collect();
+        document.set_inlay_hints(hints);
+    }
+
+    /// Active, coupe ou bascule (`None`) les indices pour la session.
+    pub(crate) fn set_inlay_hints(&mut self, enabled: Option<bool>) -> bool {
+        let enabled = enabled.unwrap_or(!self.inlay_hints_enabled());
+        self.inlay_override = Some(enabled);
+        let ids: Vec<DocumentId> = self.documents().map(|(id, _)| id).collect();
+        for id in ids {
+            if let Some(document) = self.document_mut(id) {
+                document.set_inlay_hints(Vec::new());
+                document.inlay_requested = None;
+            }
+        }
+        self.request_inlay_hints();
+        enabled
+    }
+}
+
+/// Texte d'une documentation (texte brut ou `MarkupContent`).
+fn documentation_text_value(value: &Value) -> Option<String> {
+    crate::completion::documentation_text(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::parameter_range;
+
+    #[test]
+    fn parametre_actif() {
+        let label = "f(é: u8, b: &str)";
+        assert_eq!(
+            parameter_range(label, &json!({"label": "b: &str"})),
+            Some(10..17)
+        );
+        // Décalages UTF-16 : « é » compte une unité, deux octets.
+        let range = parameter_range(label, &json!({"label": [2, 7]})).unwrap();
+        assert_eq!(&label[range], "é: u8");
+        assert_eq!(parameter_range(label, &json!({"label": "absent"})), None);
     }
 }

@@ -576,6 +576,7 @@ pub fn default_bindings(platform: Platform) -> Vec<(&'static str, &'static str)>
         ("mod+/", "edit toggle-comment"),
         ("mod+shift+\\", "edit goto-bracket"),
         ("ctrl+space", "completion trigger"),
+        ("mod+shift+space", "lsp signature"),
         ("mod+k mod+i", "lsp hover"),
         ("f12", "lsp definition"),
         ("shift+alt+f", "lsp format"),

@@ -751,3 +751,58 @@ fn survol() {
     let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
     save_png("survol", (width, height), &pixels);
 }
+
+/// Indices dans le texte et aide à la signature, paramètre actif en valeur.
+#[test]
+fn signature_et_indices() {
+    use cupride_ui::{Tooltip, TooltipLine};
+
+    let gpu = match Gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            eprintln!("test ignoré, pas de GPU : {error}");
+            return;
+        }
+    };
+    let (width, height) = (600_u32, 160_u32);
+    let target = OffscreenTarget::new(&gpu, width, height);
+    let mut renderer = Renderer::new(&gpu, OFFSCREEN_FORMAT);
+    let mut text = TextSystem::new();
+    let mut document = Document::from_text("fn main() {\n    let total = somme(1, \n}\n\n\n");
+    // Après « total », et avant « 1 ».
+    document.set_inlay_hints(vec![(25, ": u32".to_owned()), (34, "a: ".to_owned())]);
+    document.set_selections(Selections::cursor(37));
+    let theme = Theme::default();
+    let mut view = EditorView::new(ViewSettings::default(), 1.0);
+    view.set_bounds(Rect::new(0.0, 0.0, width as f32, height as f32));
+    view.prepare(&mut text, &document);
+    let label = "fn somme(a: u32, b: u32) -> u32";
+    let anchor = view
+        .offset_rect(document.buffer(), 37)
+        .expect("position affichée");
+    let mut tooltip = Tooltip::new(
+        vec![
+            TooltipLine {
+                text: label.to_owned(),
+                color: None,
+                spans: vec![(17..23, theme.accent)],
+            },
+            TooltipLine::plain(""),
+            TooltipLine::plain("Additionne deux nombres."),
+        ],
+        anchor,
+    );
+    let style = view.style();
+    tooltip.prepare(
+        &mut text,
+        &style,
+        Rect::new(0.0, 0.0, width as f32, height as f32),
+    );
+    let mut frame = view.frame(&theme, &document, true);
+    tooltip.draw(frame.push_layer(), &style, &theme);
+    renderer
+        .render(&gpu, &mut text, &target.view, target.size(), &frame)
+        .expect("rendu");
+    let pixels = target.read_rgba(&gpu).expect("relecture de l'image");
+    save_png("signature_et_indices", (width, height), &pixels);
+}

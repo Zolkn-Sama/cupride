@@ -77,6 +77,7 @@ indent_width = 2
 | `wrap` | `true`, `false` | `false` | Retour à la ligne visuel : une ligne plus large que la zone continue sur les rangées suivantes, coupée de préférence après une espace ; le fichier n'est pas modifié. Désactivé pour les fichiers de plus de 4 Mo. `view wrap` le bascule pour la session. |
 | `whitespace` | `true`, `false` | `false` | Espaces (points) et tabulations (traits) visibles. |
 | `line_endings` | `true`, `false` | `false` | Fins de ligne visibles. |
+| `inlay_hints` | `true`, `false` | `true` | Indices du serveur de langage dans le texte : types déduits, noms des paramètres. `view inlay-hints` les bascule pour la session. |
 | `rulers` | liste de colonnes | `[]` | Règles verticales aux colonnes indiquées, par exemple `[80, 100]`. |
 
 ### `[notifications]`
@@ -216,6 +217,7 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `split down` | `Ctrl+K Ctrl+\` | `Cmd+K Cmd+\` |
 | `explorer show` | `Ctrl+Maj+E` | `Cmd+Maj+E` |
 | `completion trigger` | `Ctrl+Espace` | `Ctrl+Espace` |
+| `lsp signature` | `Ctrl+Maj+Espace` | `Cmd+Maj+Espace` |
 | `lsp hover` | `Ctrl+K Ctrl+I` | `Cmd+K Cmd+I` |
 | `lsp definition` | `F12` | `F12` |
 | `ui rename` | `F2` | `F2` |
