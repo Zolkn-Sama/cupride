@@ -11,7 +11,9 @@ all-features = true
 version = 2
 yanked = "deny"
 # Exceptions justifiées, une par ligne : { id = "RUSTSEC-AAAA-NNNN", reason = "..." }
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser non maintenu, tiré par fontdb (cosmic-text) ; aucune version de remplacement disponible" },
+]
 
 # -----------------------------------------------------------------------------
 # Licences : uniquement des licences permissives compatibles avec
