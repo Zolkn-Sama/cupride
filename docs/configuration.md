@@ -28,6 +28,8 @@ options, commentées, avec leur valeur par défaut. `config reload` l'applique s
 | `primary_selection` | `true`, `false` | `false` | Sélection primaire (Linux, X11 et Wayland) : le texte sélectionné y est copié, et le clic du milieu le colle. Sans effet sous Windows et macOS. |
 | `indent_style` | `"auto"`, `"spaces"`, `"tabs"` | `"auto"` | Indentation. `auto` : détectée dans chaque fichier existant (tabulations si la plupart des lignes indentées en commencent par une ; sinon espaces, de la largeur la plus fréquente entre deux niveaux) ; espaces pour un fichier sans indentation. |
 | `indent_width` | entier, de 1 à 16 | `4` | Largeur d'un niveau d'indentation, et largeur affichée d'une tabulation. |
+| `format_on_save` | `true`, `false` | `false` | Mise en forme par le serveur de langage avant chaque enregistrement (aussi par langage). |
+| `completion_auto` | `true`, `false` | `true` | Propositions de complétion dès la frappe d'un mot ; sinon seulement après un caractère qui les déclenche (`.`, `::`…) et avec `Ctrl+Espace`. |
 | `auto_close` | `true`, `false` | `true` | Paires fermées automatiquement : taper `(` insère `()` (devant une espace, une fin de ligne, une fermante ou une ponctuation), taper `)` devant un `)` passe par-dessus, retour arrière entre les deux les efface, et une sélection tapée `(` est entourée. Paires : `()`, `[]`, `{}`, `""`, plus `''` dans les langages de code sauf Rust (durées de vie), et ` `` ` en Markdown. Un guillemet ne se ferme pas juste après une lettre. |
 
 ### `[languages.<Nom>]`
@@ -43,6 +45,9 @@ d'état (`Rust`, `Python`, `Makefile`…).
 | `wrap` | `true`, `false` | Retour à la ligne pour ce langage (par exemple pour Markdown). |
 | `rulers` | liste de colonnes | Règles verticales pour ce langage. |
 | `auto_close` | `true`, `false` | Paires fermées automatiquement pour ce langage. |
+| `lsp` | `true`, `false` | Lancer un serveur de langage pour ce langage. |
+| `lsp_command` | texte | Programme du serveur de langage, à la place de celui connu de CuprIDE (ou pour un langage qu'il ne connaît pas). |
+| `lsp_args` | liste de textes | Arguments du serveur (`["--background-index"]`). |
 
 ```toml
 [languages.Makefile]
@@ -72,6 +77,7 @@ indent_width = 2
 | `wrap` | `true`, `false` | `false` | Retour à la ligne visuel : une ligne plus large que la zone continue sur les rangées suivantes, coupée de préférence après une espace ; le fichier n'est pas modifié. Désactivé pour les fichiers de plus de 4 Mo. `view wrap` le bascule pour la session. |
 | `whitespace` | `true`, `false` | `false` | Espaces (points) et tabulations (traits) visibles. |
 | `line_endings` | `true`, `false` | `false` | Fins de ligne visibles. |
+| `inlay_hints` | `true`, `false` | `true` | Indices du serveur de langage dans le texte : types déduits, noms des paramètres. `view inlay-hints` les bascule pour la session. |
 | `rulers` | liste de colonnes | `[]` | Règles verticales aux colonnes indiquées, par exemple `[80, 100]`. |
 
 ### `[notifications]`
@@ -88,14 +94,15 @@ L'historique se consulte avec `notifications list`.
 
 | Option | Valeurs | Défaut | Effet |
 |---|---|---|---|
-| `left` | liste d'éléments | `["file", "modified", "keys"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
-| `right` | liste d'éléments | `["selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
+| `left` | liste d'éléments | `["file", "modified", "keys", "diagnostic"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
+| `right` | liste d'éléments | `["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
 
 Éléments : `file` (nom du fichier), `modified` (● si modifié), `keys` (séquence de touches en
 cours, `ctrl+k …`), `selections` (nombre de curseurs, s'il y en a plusieurs), `position` (ligne et
 colonne, en caractères affichés, et taille de la sélection), `indent` (`Espaces : 4`,
 `Tabulations : 4`), `line_ending` (`LF`, `CRLF`),
-`encoding` (`UTF-8`, `UTF-8 BOM`), `language` (d'après l'extension). Un nom inconnu est signalé
+`encoding` (`UTF-8`, `UTF-8 BOM`), `language` (d'après l'extension), `diagnostic` (message du
+diagnostic sous le curseur), `diagnostics` (erreurs et avertissements du projet : `✖ 2 ⚠ 1`). Un nom inconnu est signalé
 et ignoré. Les plugins pourront ajouter leurs propres éléments.
 
 ### `[tabs]`
@@ -209,6 +216,20 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `split right` | `Ctrl+\` | `Cmd+\` |
 | `split down` | `Ctrl+K Ctrl+\` | `Cmd+K Cmd+\` |
 | `explorer show` | `Ctrl+Maj+E` | `Cmd+Maj+E` |
+| `completion trigger` | `Ctrl+Espace` | `Ctrl+Espace` |
+| `lsp signature` | `Ctrl+Maj+Espace` | `Cmd+Maj+Espace` |
+| `lsp hover` | `Ctrl+K Ctrl+I` | `Cmd+K Cmd+I` |
+| `lsp definition` | `F12` | `F12` |
+| `ui rename` | `F2` | `F2` |
+| `lsp code-actions` | `Ctrl+.` | `Cmd+.` |
+| `lsp implementation` | `Ctrl+F12` | `Cmd+F12` |
+| `lsp references` | `Maj+F12` | `Maj+F12` |
+| `ui workspace-symbols` | `Ctrl+T` | `Cmd+T` |
+| `nav back` | `Alt+←` | `Ctrl+-` |
+| `nav forward` | `Alt+→` | `Ctrl+Maj+-` |
+| `diagnostic next` | `F8` | `F8` |
+| `diagnostic previous` | `Maj+F8` | `Maj+F8` |
+| `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |
 | `ui outline` | `Ctrl+Maj+O` | `Cmd+Maj+O` |
 | `ui find` | `Ctrl+F` | `Cmd+F` |
 | `ui replace` | `Ctrl+H` | `Option+Cmd+F` |
@@ -296,6 +317,13 @@ captures des requêtes de coloration des grammaires sont ramenées à ces catég
 Les fichiers des thèmes intégrés servent d'exemples complets :
 [`crates/ui/themes/`](../crates/ui/themes/).
 
+## `[lsp]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `enabled` | `true`, `false` | `true` | Lancer des serveurs de langage. |
+| `trace` | `true`, `false` | `false` | Journal du trafic avec les serveurs (cible `cupride_lsp::trafic`), pour le débogage. |
+
 ## Fichier par défaut
 
 ```toml
@@ -372,8 +400,8 @@ Les fichiers des thèmes intégrés servent d'exemples complets :
 # (modifications non enregistrées), "keys" (séquence de touches en cours), "selections" (nombre
 # de curseurs), "position" (ligne et colonne), "indent" (tabulations ou espaces), "line_ending",
 # "encoding", "language".
-# left = ["file", "modified", "keys"]
-# right = ["selections", "position", "indent", "line_ending", "encoding", "language"]
+# left = ["file", "modified", "keys", "diagnostic"]
+# right = ["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]
 
 [tabs]
 # Onglet d'aperçu : un fichier ouvert depuis l'ouverture rapide ou l'explorateur remplace l'onglet

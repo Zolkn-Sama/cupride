@@ -14,6 +14,10 @@ pub enum UiRequest {
     QuickOpen,
     /// Ouvrir le plan du document actif (symboles).
     Outline,
+    /// Ouvrir le sélecteur des symboles du projet.
+    WorkspaceSymbols,
+    /// Ouvrir le sélecteur des actions de code reçues.
+    CodeActions,
     /// Ouvrir la barre de recherche, préremplie avec ce motif.
     Find(String),
     /// Ouvrir la barre de recherche avec le champ de remplacement.

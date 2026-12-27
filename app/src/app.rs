@@ -43,6 +43,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
 mod find;
+mod hover;
 mod overlays;
 mod pickers;
 
@@ -160,6 +161,8 @@ pub(crate) struct App {
     mouse_position: (f32, f32),
     clicks: ClickCounter,
     mouse: MouseSelection,
+    /// Requête du sélecteur des symboles du projet, déjà envoyée aux serveurs.
+    symbols_query: Option<String>,
     /// Position (`ligne:colonne`) de chaque symbole du plan ouvert.
     outline_targets: Vec<String>,
     /// Séparation entre deux zones, saisie à la souris.
@@ -181,6 +184,17 @@ pub(crate) struct App {
     completion: Option<CompletionCycle>,
     /// Sélecteur ouvert (palette de commandes…).
     picker: Option<(PickerKind, Picker)>,
+    /// Aide à la signature affichée, et ce qu'elle montre.
+    signature_tooltip: Option<(String, cupride_ui::Tooltip)>,
+    /// Fenêtre des propositions de complétion, si elle est affichée.
+    completion_popup: Option<cupride_ui::CompletionPopup>,
+    /// Infobulle du survol, et ce qu'elle montre.
+    tooltip: Option<cupride_ui::Tooltip>,
+    hover_key: Option<hover::HoverKey>,
+    /// Position survolée par la souris, et quand interroger le serveur si elle y reste.
+    hover_wait: Option<((cupride_core::DocumentId, usize), Instant)>,
+    /// Position dont les informations ont été demandées au serveur.
+    hover_requested: Option<(cupride_core::DocumentId, usize)>,
     /// Barre de recherche, quand elle est ouverte.
     find: Option<FindBar>,
     /// Recherches en arrière-plan.
@@ -219,6 +233,13 @@ impl App {
         remote: Arc<Mutex<Vec<cupride_ipc::Incoming>>>,
     ) -> Self {
         let text = TextSystem::new();
+        // Les messages des serveurs de langage réveillent la boucle.
+        let lsp_waker = proxy.clone();
+        editor
+            .lsp_mut()
+            .set_waker(cupride_core::lsp::Waker::new(move || {
+                let _ = lsp_waker.send_event(AppEvent::Lsp);
+            }));
         // Les analyses syntaxiques longues se font dans un thread, qui réveille la boucle.
         let waker = proxy.clone();
         editor.set_syntax_waker(cupride_core::syntax::Waker::new(move || {
@@ -273,6 +294,7 @@ impl App {
             clicks: ClickCounter::default(),
             mouse: MouseSelection::default(),
             outline_targets: Vec::new(),
+            symbols_query: None,
             divider_drag: None,
             tab_drag: None,
             pointer: Pointer::Default,
@@ -282,6 +304,12 @@ impl App {
             history,
             history_path,
             completion: None,
+            tooltip: None,
+            hover_key: None,
+            hover_wait: None,
+            hover_requested: None,
+            completion_popup: None,
+            signature_tooltip: None,
             picker: None,
             find: None,
             search: SearchWorker::default(),
@@ -606,7 +634,21 @@ impl App {
     /// Bouton gauche enfoncé : curseur, mot ou ligne selon le nombre de clics ; Maj étend la
     /// sélection, Alt ajoute un curseur.
     fn mouse_pressed(&mut self) {
+        self.hide_hover();
         let (x, y) = self.mouse_position;
+        // Clic sur une proposition de complétion : elle est insérée.
+        let style = self.windows.get(&self.current).map(|s| s.views.style());
+        if let (Some(popup), Some(style)) = (&self.completion_popup, style)
+            && popup.area().contains(x, y)
+        {
+            if let Some(index) = popup.item_at(x, y, &style) {
+                self.execute(
+                    &format!("completion accept --index {index}"),
+                    Instant::now(),
+                );
+            }
+            return;
+        }
         // Un clic sur une notification la retire.
         if self.toasts.dismiss_at(x, y) {
             self.request_redraw();
@@ -877,6 +919,7 @@ impl App {
             });
         }
         if !self.mouse.is_dragging() {
+            self.update_hover(x, y);
             return;
         }
         let panel = self.editor.active_panel();
@@ -1543,6 +1586,84 @@ impl App {
         if let Some((_, picker)) = self.picker.as_ref().filter(|_| current) {
             picker.draw(scene.push_layer(), &style, &self.theme, blink_on);
         }
+        // Propositions de complétion, sous le mot complété.
+        let completion_anchor = self
+            .editor
+            .completion()
+            .zip(self.editor.active_document())
+            .and_then(|(c, document)| {
+                let view = state.editor_view(panel)?;
+                Some((c, view.offset_rect(document.buffer(), c.start())?))
+            });
+        match completion_anchor.filter(|_| current) {
+            Some((completion, anchor)) => {
+                let popup = self.completion_popup.get_or_insert_with(Default::default);
+                popup.prepare(&mut self.text, &style, completion, anchor, parts[0]);
+            }
+            None => self.completion_popup = None,
+        }
+        if let Some(popup) = self.completion_popup.as_ref().filter(|_| current) {
+            popup.draw(scene.push_layer(), &style, &self.theme);
+        }
+        // Aide à la signature, au-dessus de la ligne (les propositions sont dessous).
+        let signature = self.editor.signature().filter(|_| current).and_then(|s| {
+            let document = self.editor.document(s.document)?;
+            let anchor = state
+                .editor_view(panel)?
+                .offset_rect(document.buffer(), s.offset)?;
+            Some((s.clone(), anchor))
+        });
+        match signature {
+            Some((signature, anchor)) => {
+                let key = format!(
+                    "{}{:?}{:?}",
+                    signature.label, signature.active, signature.overload
+                );
+                if self
+                    .signature_tooltip
+                    .as_ref()
+                    .is_none_or(|(k, _)| *k != key)
+                {
+                    let mut first = cupride_ui::TooltipLine::plain(signature.label.clone());
+                    if let Some(active) = signature.active.clone() {
+                        first.spans = vec![(active, self.theme.accent)];
+                    } else {
+                        first.spans = vec![(0..0, self.theme.foreground)];
+                    }
+                    let mut lines = vec![first];
+                    if signature.overload.1 > 1 {
+                        lines.push(cupride_ui::TooltipLine::colored(
+                            format!("{}/{}", signature.overload.0 + 1, signature.overload.1),
+                            self.theme.muted,
+                        ));
+                    }
+                    if let Some(documentation) = &signature.documentation {
+                        lines.push(cupride_ui::TooltipLine::plain(""));
+                        lines.extend(cupride_ui::markdown_lines(documentation, &self.theme));
+                    }
+                    self.signature_tooltip = Some((key, cupride_ui::Tooltip::new(lines, anchor)));
+                }
+                if let Some((_, tooltip)) = &mut self.signature_tooltip {
+                    tooltip.prepare(&mut self.text, &style, parts[0]);
+                    let height = tooltip.area().height;
+                    let above = anchor.y - height - style.px(2.0);
+                    if above >= parts[0].y {
+                        let x = tooltip.area().x;
+                        tooltip.move_to(x, above);
+                    }
+                }
+            }
+            None => self.signature_tooltip = None,
+        }
+        if let Some((_, tooltip)) = self.signature_tooltip.as_ref().filter(|_| current) {
+            tooltip.draw(scene.push_layer(), &style, &self.theme);
+        }
+        if let Some(tooltip) = self.tooltip.as_mut().filter(|_| current) {
+            tooltip.prepare(&mut self.text, &style, parts[0]);
+        }
+        if let Some(tooltip) = self.tooltip.as_ref().filter(|_| current) {
+            tooltip.draw(scene.push_layer(), &style, &self.theme);
+        }
         // Notifications, au-dessus de tout, dans la zone de l'éditeur.
         self.toasts.sync(
             self.editor.notifications(),
@@ -1614,6 +1735,14 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Remote => self.remote_requests(event_loop),
             AppEvent::SearchDone => self.search_done(),
             AppEvent::ProjectResults => self.project_results(),
+            AppEvent::Lsp => {
+                if self.editor.poll_lsp() {
+                    self.after_any_command(Instant::now());
+                    self.refresh_workspace_symbols();
+                    self.refresh_tooltip();
+                    self.redraw_all();
+                }
+            }
             AppEvent::SyntaxParsed => {
                 if self.editor.poll_syntax() {
                     self.redraw_all();
@@ -1692,7 +1821,10 @@ impl ApplicationHandler<AppEvent> for App {
                 event,
                 is_synthetic: false,
                 ..
-            } => self.key(&event),
+            } => {
+                self.hide_hover();
+                self.key(&event);
+            }
             WindowEvent::Ime(ime) => self.ime(ime),
             WindowEvent::MouseWheel { delta, .. } => self.scroll(id, delta),
             // La souris au-dessus d'une autre fenêtre que la courante n'y change rien, tant
@@ -1798,11 +1930,18 @@ impl ApplicationHandler<AppEvent> for App {
             .needs_backup()
             .then(|| self.last_backup + BACKUP_INTERVAL);
         let blink = self.focused.then(|| self.blink.next_change(now)).flatten();
+        self.hover_due(now);
+        // Mise en forme avant enregistrement trop longue : enregistré tel quel.
+        if self.editor.lsp_timeouts(now) {
+            self.after_any_command(now);
+        }
         let wake = [
             self.close_guard.deadline(),
             blink,
             self.toasts.next_expiry(),
             backup,
+            self.hover_wait.map(|(_, deadline)| deadline),
+            self.editor.lsp_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -1824,6 +1963,7 @@ impl ApplicationHandler<AppEvent> for App {
             );
         }
         self.save_session();
+        self.editor.shutdown_lsp();
         // Fermeture normale : les copies de récupération ne servent plus.
         if let Err(error) = self.editor.finish_recovery() {
             tracing::warn!("récupération après plantage : {error}");

@@ -51,6 +51,14 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # entourée.
 # auto_close = true
 
+# Complétion proposée dès la frappe d'un mot ; sinon seulement après les caractères qui la
+# déclenchent (« . », « :: »…) et avec Ctrl+Espace.
+# completion_auto = true
+
+# Mise en forme par le serveur de langage avant chaque enregistrement (aussi par langage :
+# [languages.Rust] format_on_save = true).
+# format_on_save = false
+
 [font]
 # Famille de police : "monospace" (police à chasse fixe du système) ou un nom de famille
 # installée, par exemple "JetBrains Mono" ou "Fira Code" (ligatures).
@@ -91,6 +99,9 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Règles verticales aux colonnes indiquées, par exemple [80, 100].
 # rulers = []
 
+# Indices du serveur de langage dans le texte : types déduits, noms des paramètres.
+# inlay_hints = true
+
 [notifications]
 # Durée d'affichage des informations et avertissements, en millisecondes. 0 : jusqu'à un clic.
 # timeout_ms = 4000
@@ -103,8 +114,8 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # (modifications non enregistrées), "keys" (séquence de touches en cours), "selections" (nombre
 # de curseurs), "position" (ligne et colonne), "indent" (tabulations ou espaces), "line_ending",
 # "encoding", "language".
-# left = ["file", "modified", "keys"]
-# right = ["selections", "position", "indent", "line_ending", "encoding", "language"]
+# left = ["file", "modified", "keys", "diagnostic"]
+# right = ["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]
 
 [tabs]
 # Onglet d'aperçu : un fichier ouvert depuis l'ouverture rapide ou l'explorateur remplace l'onglet
@@ -132,10 +143,23 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # "compositor" (le compositeur choisit). Une notification le signale. Sans effet ailleurs.
 # wayland_placement = "fullscreen"
 
+[lsp]
+# Serveurs de langage (LSP) : diagnostics, complétion, navigation… Un serveur est lancé par
+# langage et par projet, à l'ouverture du premier fichier concerné.
+# enabled = true
+
+# Journal du trafic avec les serveurs (cible cupride_lsp::trafic du journal), pour le débogage.
+# trace = false
+
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
 # indent_style = "tabs"
 # indent_width = 8
+
+# [languages.C]
+# Serveur de langage : commande et arguments, ou lsp = false pour ne pas en lancer.
+# lsp_command = "clangd"
+# lsp_args = ["--background-index"]
 
 [keys]
 # Raccourcis : touches = "ligne de commande". Ils s'ajoutent aux raccourcis par défaut et les
@@ -185,6 +209,11 @@ pub struct EditorConfig {
     pub indent_width: usize,
     /// Paires (parenthèses, guillemets…) fermées automatiquement.
     pub auto_close: bool,
+    /// Complétion proposée pendant la frappe d'un mot (sinon : caractères déclencheurs et
+    /// Ctrl+Espace).
+    pub completion_auto: bool,
+    /// Mise en forme par le serveur de langage avant chaque enregistrement.
+    pub format_on_save: bool,
 }
 
 impl Default for EditorConfig {
@@ -196,6 +225,8 @@ impl Default for EditorConfig {
             indent_style: crate::indent::IndentStyle::Auto,
             indent_width: 4,
             auto_close: true,
+            completion_auto: true,
+            format_on_save: false,
         }
     }
 }
@@ -264,6 +295,9 @@ pub struct ViewConfig {
     pub line_endings: bool,
     /// Règles verticales, aux colonnes indiquées.
     pub rulers: Vec<usize>,
+    /// Indices du serveur de langage affichés dans le texte (types déduits, noms des
+    /// paramètres).
+    pub inlay_hints: bool,
 }
 
 impl Default for ViewConfig {
@@ -278,6 +312,7 @@ impl Default for ViewConfig {
             whitespace: false,
             line_endings: false,
             rulers: Vec::new(),
+            inlay_hints: true,
         }
     }
 }
@@ -335,8 +370,9 @@ impl Default for StatusBarConfig {
     fn default() -> Self {
         let names = |items: &[&str]| items.iter().map(|s| (*s).to_owned()).collect();
         Self {
-            left: names(&["file", "modified", "keys"]),
+            left: names(&["file", "modified", "keys", "diagnostic"]),
             right: names(&[
+                "diagnostics",
                 "selections",
                 "position",
                 "indent",
@@ -354,6 +390,25 @@ impl Default for StatusBarConfig {
 pub struct TabsConfig {
     /// Onglet d'aperçu, remplacé par le prochain fichier ouvert en aperçu.
     pub preview: bool,
+}
+
+/// Section `[lsp]` : serveurs de langage.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LspConfig {
+    /// Lancer des serveurs de langage.
+    pub enabled: bool,
+    /// Journal du trafic.
+    pub trace: bool,
+}
+
+impl Default for LspConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            trace: false,
+        }
+    }
 }
 
 /// Section `[session]` : espace de travail entre deux lancements.
@@ -374,6 +429,14 @@ impl Config {
                 .and_then(|l| l.rulers.clone())
                 .unwrap_or_else(|| self.view.rulers.clone()),
         )
+    }
+
+    /// Mise en forme avant l'enregistrement pour le langage `language`.
+    pub fn format_on_save_for(&self, language: Option<&str>) -> bool {
+        language
+            .and_then(|l| self.languages.get(l))
+            .and_then(|l| l.format_on_save)
+            .unwrap_or(self.editor.format_on_save)
     }
 
     /// Fermeture automatique des paires pour le langage `language`.
@@ -461,16 +524,28 @@ pub struct LanguageConfig {
     pub rulers: Option<Vec<usize>>,
     /// Paires fermées automatiquement, à la place de `[editor] auto_close`.
     pub auto_close: Option<bool>,
+    /// Lancer un serveur de langage pour ce langage.
+    pub lsp: Option<bool>,
+    /// Commande du serveur de langage, à la place de celle connue de CuprIDE.
+    pub lsp_command: Option<String>,
+    /// Arguments du serveur de langage.
+    pub lsp_args: Option<Vec<String>>,
+    /// Mise en forme avant l'enregistrement, à la place de `[editor] format_on_save`.
+    pub format_on_save: Option<bool>,
 }
 
 /// Clés connues d'une section `[languages.<Nom>]`.
-const LANGUAGE_KEYS: [&str; 6] = [
+const LANGUAGE_KEYS: [&str; 10] = [
     "indent_style",
     "indent_width",
     "comment",
     "wrap",
     "rulers",
     "auto_close",
+    "lsp",
+    "lsp_command",
+    "lsp_args",
+    "format_on_save",
 ];
 
 /// Configuration complète.
@@ -495,6 +570,8 @@ pub struct Config {
     pub explorer: ExplorerConfig,
     /// Section `[window]`.
     pub window: WindowConfig,
+    /// Section `[lsp]`.
+    pub lsp: LspConfig,
     /// Sections `[languages.<Nom>]`, par nom de langage.
     pub languages: BTreeMap<String, LanguageConfig>,
     /// Section `[keys]` : touches → ligne de commande (vide pour retirer un raccourci).
@@ -502,7 +579,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 11] = [
+const KNOWN_KEYS: [(&str, &[&str]); 12] = [
     (
         "editor",
         &[
@@ -512,6 +589,8 @@ const KNOWN_KEYS: [(&str, &[&str]); 11] = [
             "indent_style",
             "indent_width",
             "auto_close",
+            "completion_auto",
+            "format_on_save",
         ],
     ),
     ("languages", &[]),
@@ -528,6 +607,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 11] = [
             "whitespace",
             "line_endings",
             "rulers",
+            "inlay_hints",
         ],
     ),
     ("notifications", &["timeout_ms", "error_timeout_ms"]),
@@ -536,6 +616,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 11] = [
     ("session", &["restore"]),
     ("explorer", &["ignored"]),
     ("window", &["quit_on_last_close", "wayland_placement"]),
+    ("lsp", &["enabled", "trace"]),
     ("keys", &[]),
 ];
 

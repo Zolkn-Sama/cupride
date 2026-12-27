@@ -82,6 +82,40 @@ pub struct Editor {
     trash: Trash,
     /// Réveil de l'interface quand une analyse syntaxique en arrière-plan est finie.
     syntax_waker: Option<cupride_syntax::Waker>,
+    /// Serveurs de langage.
+    pub(crate) lsp: crate::lsp::Lsp,
+    /// Diagnostics des serveurs, par fichier.
+    pub(crate) diagnostics: crate::diagnostics::Diagnostics,
+    /// Propositions de complétion ouvertes.
+    pub(crate) completion: Option<crate::completion::Completion>,
+    /// Numéro de la dernière demande de complétion : les réponses plus anciennes sont ignorées.
+    pub(crate) completion_generation: u64,
+    /// Informations de survol reçues.
+    pub(crate) hover: Option<crate::lsp::features::Hover>,
+    /// Numéro de la dernière demande de survol.
+    pub(crate) hover_generation: u64,
+    /// Historique de navigation.
+    pub(crate) jumps: crate::navigation::Jumps,
+    /// Emplacements du panneau des références.
+    pub(crate) references: crate::diagnostics::LocationList,
+    /// Numéro de la dernière demande d'emplacements.
+    pub(crate) locations_generation: u64,
+    /// Symboles du projet reçus, et numéro de leur demande.
+    pub(crate) workspace_symbols: Vec<crate::lsp::features::WorkspaceSymbol>,
+    pub(crate) workspace_symbols_generation: u64,
+    /// Modifications en aperçu (renommage), à appliquer avec `lsp apply`.
+    pub(crate) pending_change: Option<crate::lsp::workspace_edit::WorkspaceChange>,
+    /// Actions de code reçues : serveur, titre, action brute.
+    pub(crate) code_actions: Vec<(crate::lsp::ServerKey, String, serde_json::Value)>,
+    /// Aide à la signature affichée, et numéro de sa dernière demande.
+    pub(crate) signature: Option<crate::lsp::features::SignatureHelp>,
+    pub(crate) signature_generation: u64,
+    /// Indices dans le texte imposés pour la session (`view inlay-hints`).
+    pub(crate) inlay_override: Option<bool>,
+    /// Documents à enregistrer après leur mise en forme, au plus tard à l'instant donné.
+    pub(crate) format_saves: Vec<(DocumentId, std::time::Instant)>,
+    /// Commandes en cours d'exécution (une commande peut en lancer d'autres).
+    command_depth: usize,
     /// Dernière copie faite dans l'IDE, pour redistribuer ses fragments entre les curseurs.
     last_copy: Option<LastCopy>,
     /// Zoom de l'interface (1 : taille normale), multiplié par l'échelle de l'écran.
@@ -141,10 +175,16 @@ impl Editor {
             workspace: Workspace::new(),
             panel_documents: BTreeMap::new(),
             panel_scrolls: BTreeMap::new(),
-            panel_kinds: [PanelKind::EDITOR, PanelKind::EXPLORER, PanelKind::SEARCH]
-                .into_iter()
-                .map(ToOwned::to_owned)
-                .collect(),
+            panel_kinds: [
+                PanelKind::EDITOR,
+                PanelKind::EXPLORER,
+                PanelKind::SEARCH,
+                PanelKind::DIAGNOSTICS,
+                PanelKind::REFERENCES,
+            ]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect(),
             commands: CommandRegistry::new(),
             keymap: Keymap::new(),
             config: Config::default(),
@@ -164,6 +204,24 @@ impl Editor {
                 ))
             })),
             syntax_waker: None,
+            lsp: crate::lsp::Lsp::default(),
+            diagnostics: crate::diagnostics::Diagnostics::default(),
+            completion: None,
+            completion_generation: 0,
+            hover: None,
+            hover_generation: 0,
+            jumps: crate::navigation::Jumps::default(),
+            command_depth: 0,
+            format_saves: Vec::new(),
+            signature: None,
+            signature_generation: 0,
+            inlay_override: None,
+            pending_change: None,
+            code_actions: Vec::new(),
+            references: crate::diagnostics::LocationList::default(),
+            locations_generation: 0,
+            workspace_symbols: Vec::new(),
+            workspace_symbols_generation: 0,
             last_copy: None,
             zoom: 1.0,
             wrap_override: None,
@@ -363,7 +421,9 @@ impl Editor {
             .parse(args)
             .map_err(|error| parser::describe_clap_error(full_name, &error))?;
         let handler = command.handler();
+        self.command_depth += 1;
         let result = handler(self, &matches);
+        self.command_depth -= 1;
         self.flush_events();
         result
     }
@@ -417,6 +477,367 @@ impl Editor {
         for event in events {
             self.events.publish(event);
         }
+        self.refresh_completion();
+        // Sauts : hors d'une commande, ou à la fin de celle de plus haut niveau (pas entre deux
+        // étapes d'une commande).
+        if self.command_depth == 0 {
+            self.track_jumps();
+        }
+        self.sync_lsp();
+        self.request_inlay_hints();
+    }
+
+    /// Serveurs de langage.
+    pub fn lsp(&self) -> &crate::lsp::Lsp {
+        &self.lsp
+    }
+
+    /// Serveurs de langage, modifiables (réveil, lanceur des tests).
+    pub fn lsp_mut(&mut self) -> &mut crate::lsp::Lsp {
+        &mut self.lsp
+    }
+
+    /// Annonce aux serveurs de langage les documents ouverts, modifiés, enregistrés et fermés,
+    /// en lançant les serveurs nécessaires.
+    pub(crate) fn sync_lsp(&mut self) {
+        use crate::lsp::{OpenDocument, ServerKey, ServerState, root_for, spec_for, uri};
+        use serde_json::json;
+
+        let Self {
+            lsp,
+            documents,
+            config,
+            project,
+            ..
+        } = self;
+        let close = |lsp: &mut crate::lsp::Lsp, id: DocumentId| {
+            if let Some(open) = lsp.documents.remove(&id)
+                && let Some(server) = lsp.servers.get_mut(&open.server)
+            {
+                server.notify(
+                    "textDocument/didClose",
+                    json!({ "textDocument": { "uri": open.uri } }),
+                );
+            }
+        };
+        let closed: Vec<DocumentId> = lsp
+            .documents
+            .keys()
+            .filter(|id| !documents.contains_key(**id))
+            .copied()
+            .collect();
+        for id in closed {
+            close(lsp, id);
+        }
+        for (id, document) in documents.iter_mut() {
+            let target = document
+                .path()
+                .zip(document.language())
+                .and_then(|(path, language)| Some((path.to_owned(), spec_for(config, language)?)));
+            if let Some(open) = lsp.documents.get(&id).cloned() {
+                let same = target.as_ref().is_some_and(|(path, spec)| {
+                    open.path == *path && open.server.language == spec.language
+                });
+                if same {
+                    let Some(server) = lsp.servers.get_mut(&open.server) else {
+                        continue;
+                    };
+                    let mut open = open;
+                    if open.revision != document.revision() {
+                        open.revision = document.revision();
+                        let changes = document.take_lsp_changes();
+                        let encoding = server.encoding;
+                        let content: Vec<serde_json::Value> = match (server.sync_kind(), changes) {
+                            // Le serveur ne veut pas des modifications.
+                            (0, _) => Vec::new(),
+                            (2, Some(changes)) => {
+                                changes.iter().map(|c| c.to_json(encoding)).collect()
+                            }
+                            _ => vec![json!({ "text": document.buffer().to_string() })],
+                        };
+                        if !content.is_empty() {
+                            server.notify(
+                                "textDocument/didChange",
+                                json!({
+                                    "textDocument": { "uri": open.uri, "version": open.revision },
+                                    "contentChanges": content,
+                                }),
+                            );
+                        }
+                    }
+                    if open.saves != document.save_count() {
+                        open.saves = document.save_count();
+                        let mut params = json!({ "textDocument": { "uri": open.uri } });
+                        if server.save_includes_text() {
+                            params["text"] = json!(document.buffer().to_string());
+                        }
+                        server.notify("textDocument/didSave", params);
+                    }
+                    lsp.documents.insert(id, open);
+                    continue;
+                }
+                // Renommé, ou langage changé : fermé, puis rouvert ci-dessous.
+                close(lsp, id);
+            }
+            let Some((path, spec)) = target else {
+                continue;
+            };
+            let key = ServerKey {
+                language: spec.language.clone(),
+                root: root_for(&spec, &path, project.as_deref()),
+            };
+            let server = lsp.ensure(&key, &spec);
+            if matches!(server.state, ServerState::Stopped(_)) {
+                continue;
+            }
+            let uri = uri::path_to_uri(&path);
+            document.track_lsp_changes();
+            server.notify(
+                "textDocument/didOpen",
+                json!({
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": spec.language_id,
+                        "version": document.revision(),
+                        "text": document.buffer().to_string(),
+                    },
+                }),
+            );
+            lsp.documents.insert(
+                id,
+                OpenDocument {
+                    server: key,
+                    uri,
+                    path,
+                    revision: document.revision(),
+                    saves: document.save_count(),
+                },
+            );
+        }
+        for (level, message) in std::mem::take(&mut lsp.notices) {
+            self.notifications.push(level, message);
+        }
+    }
+
+    /// Traite les messages arrivés des serveurs de langage (à appeler quand l'application est
+    /// réveillée). Renvoie `true` s'il s'est passé quelque chose (les vues sont à redessiner).
+    pub fn poll_lsp(&mut self) -> bool {
+        let (answers, notifications) = self.lsp.poll();
+        // Modifications demandées par les serveurs (après une commande de leur part).
+        for (server, id, _, params) in std::mem::take(&mut self.lsp.requests) {
+            let encoding = self
+                .lsp
+                .servers
+                .get(&server)
+                .map(|s| s.encoding)
+                .unwrap_or_default();
+            let change =
+                crate::lsp::workspace_edit::WorkspaceChange::from_lsp(&params["edit"], encoding);
+            let result = match self.apply_change(&change) {
+                Ok(_) => serde_json::json!({ "applied": true }),
+                Err(error) => {
+                    serde_json::json!({ "applied": false, "failureReason": error.to_string() })
+                }
+            };
+            self.lsp.respond(&server, id, Ok(result));
+        }
+        let changed =
+            !answers.is_empty() || !notifications.is_empty() || !self.lsp.notices.is_empty();
+        for answer in answers {
+            self.lsp_answer(answer);
+        }
+        for (server, method, params) in notifications {
+            self.lsp_notification(&server, &method, params);
+        }
+        // Serveurs relancés : leurs documents leur sont réannoncés.
+        self.sync_lsp();
+        self.request_inlay_hints();
+        changed
+    }
+
+    /// Réponse d'un serveur à une requête de l'éditeur.
+    fn lsp_answer(&mut self, answer: crate::lsp::Answer) {
+        use crate::lsp::Pending;
+        match answer.pending {
+            Pending::Shutdown => {}
+            Pending::Completion {
+                document,
+                generation,
+            } => self.completion_answer(&answer.server, document, generation, answer.result),
+            Pending::Locations {
+                kind,
+                symbol,
+                generation,
+            } => self.locations_answer(&answer.server, kind, &symbol, generation, answer.result),
+            Pending::WorkspaceSymbols { generation } => {
+                self.workspace_symbols_answer(&answer.server, generation, answer.result);
+            }
+            Pending::Rename {
+                old,
+                new,
+                generation,
+                apply,
+            } => self.rename_answer(&answer.server, &old, &new, generation, apply, answer.result),
+            Pending::CodeActions { generation } => {
+                self.code_actions_answer(&answer.server, generation, answer.result);
+            }
+            Pending::CodeActionResolve => {
+                if let Ok(action) = answer.result {
+                    self.run_code_action(&answer.server, &action);
+                }
+            }
+            Pending::ExecuteCommand => {
+                if let Err(error) = answer.result {
+                    self.notify(crate::notifications::Level::Warning, error.message);
+                }
+            }
+            Pending::Format {
+                document,
+                revision,
+                save,
+            } => self.format_answer(&answer.server, document, revision, save, answer.result),
+            Pending::Signature {
+                document,
+                generation,
+            } => self.signature_answer(document, generation, answer.result),
+            Pending::InlayHints { document, revision } => {
+                self.inlay_hints_answer(&answer.server, document, revision, answer.result);
+            }
+            Pending::Hover {
+                document,
+                offset,
+                generation,
+                from_mouse,
+            } => self.hover_answer(document, offset, generation, from_mouse, answer.result),
+            Pending::CompletionResolve { generation, index } => {
+                if let (Some(completion), Ok(value)) = (&mut self.completion, &answer.result)
+                    && generation == self.completion_generation
+                    && let Some(item) = completion.items.get_mut(index)
+                {
+                    item.resolve(value);
+                }
+            }
+        }
+    }
+
+    /// Notification d'un serveur (diagnostics…).
+    pub(crate) fn lsp_notification(
+        &mut self,
+        server: &crate::lsp::ServerKey,
+        method: &str,
+        params: serde_json::Value,
+    ) {
+        match method {
+            "textDocument/publishDiagnostics" => {
+                let Some(path) = params["uri"]
+                    .as_str()
+                    .and_then(crate::lsp::uri::uri_to_path)
+                else {
+                    return;
+                };
+                let encoding = self
+                    .lsp
+                    .servers
+                    .get(server)
+                    .map(|s| s.encoding)
+                    .unwrap_or_default();
+                let diagnostics = params["diagnostics"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|d| crate::diagnostics::Diagnostic::from_lsp(d, encoding))
+                    .collect();
+                // Même fichier sous un autre chemin (lien) : celui du document ouvert.
+                let path = self
+                    .find_by_path(&path)
+                    .and_then(|id| self.documents.get(id))
+                    .and_then(|d| d.path().map(ToOwned::to_owned))
+                    .unwrap_or(path);
+                self.diagnostics.set(path, diagnostics);
+            }
+            _ => tracing::debug!(méthode = method, "notification de serveur ignorée"),
+        }
+    }
+
+    /// Remplace les diagnostics du fichier `path` (comme le fait un serveur de langage).
+    pub fn set_diagnostics(
+        &mut self,
+        path: std::path::PathBuf,
+        diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    ) {
+        self.diagnostics.set(path, diagnostics);
+    }
+
+    /// Diagnostics des serveurs de langage.
+    pub fn diagnostics(&self) -> &crate::diagnostics::Diagnostics {
+        &self.diagnostics
+    }
+
+    /// Liste d'emplacements du panneau `kind` (`diagnostics`, `references`…), s'il y en a une.
+    pub fn location_list(&self, kind: &str) -> Option<crate::diagnostics::LocationList> {
+        match kind {
+            crate::layout::PanelKind::DIAGNOSTICS => Some(self.diagnostics_list()),
+            crate::layout::PanelKind::REFERENCES => Some(self.references.clone()),
+            _ => None,
+        }
+    }
+
+    /// Diagnostics du projet, en liste d'emplacements.
+    fn diagnostics_list(&self) -> crate::diagnostics::LocationList {
+        use crate::diagnostics::{Location, LocationFile, LocationList, char_column};
+
+        let mut files = Vec::new();
+        for (path, diagnostics) in self.diagnostics.iter() {
+            let document = self
+                .find_by_path(path)
+                .and_then(|id| self.documents.get(id));
+            let items = diagnostics
+                .iter()
+                .map(|d| {
+                    // Colonne exacte si le document est ouvert, sinon celle du serveur.
+                    let column = document
+                        .and_then(|doc| {
+                            Some(char_column(doc.buffer(), d.byte_range(doc.buffer())?.start))
+                        })
+                        .unwrap_or_else(|| {
+                            d.range["start"]["character"].as_u64().unwrap_or(0) as usize + 1
+                        });
+                    Location {
+                        line: d.line + 1,
+                        column,
+                        text: d.label(),
+                        severity: Some(d.severity),
+                    }
+                })
+                .collect();
+            files.push(LocationFile {
+                path: path.to_owned(),
+                items,
+            });
+        }
+        let (errors, warnings, others) = self.diagnostics.counts();
+        let plural = |n: usize| if n > 1 { "s" } else { "" };
+        let title = if errors + warnings + others == 0 {
+            "Aucun diagnostic".to_owned()
+        } else {
+            format!(
+                "{errors} erreur{}, {warnings} avertissement{}, {others} autre{}",
+                plural(errors),
+                plural(warnings),
+                plural(others)
+            )
+        };
+        LocationList {
+            title,
+            files,
+            generation: self.diagnostics.generation(),
+        }
+    }
+
+    /// Arrête proprement les serveurs de langage (à la fermeture de l'application), en
+    /// attendant au plus une seconde.
+    pub fn shutdown_lsp(&mut self) {
+        self.lsp.shutdown(std::time::Duration::from_secs(1));
     }
 
     /// Raccourcis clavier.
@@ -504,6 +925,7 @@ impl Editor {
         }
         self.keymap = keymap;
         self.theme = config.view.theme.clone();
+        self.lsp.set_trace(config.lsp.trace);
         self.config = config;
         let config = &self.config;
         for (_, document) in &mut self.documents {

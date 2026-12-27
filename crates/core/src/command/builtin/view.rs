@@ -55,6 +55,32 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
         ),
     )?;
 
+    registry.register(
+        CommandDef::new(
+            "view",
+            "inlay-hints",
+            "Indices du serveur de langage dans le texte (types, noms des paramètres) : on, off ou toggle (par défaut)",
+            |editor, args| {
+                let state = match args.get_one::<String>("etat").map(String::as_str) {
+                    Some("on") => Some(true),
+                    Some("off") => Some(false),
+                    _ => None,
+                };
+                Ok(CommandOutput::message(if editor.set_inlay_hints(state) {
+                    "indices dans le texte : affichés"
+                } else {
+                    "indices dans le texte : masqués"
+                }))
+            },
+        )
+        .arg(
+            clap::Arg::new("etat")
+                .value_parser(clap::builder::PossibleValuesParser::new([
+                    "on", "off", "toggle",
+                ]))
+                .help("on, off ou toggle"),
+        ),
+    )?;
     Ok(())
 }
 

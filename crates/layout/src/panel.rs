@@ -41,6 +41,10 @@ impl PanelKind {
     pub const EXPLORER: &'static str = "explorer";
     /// Résultats de la recherche dans le projet.
     pub const SEARCH: &'static str = "search";
+    /// Diagnostics du projet.
+    pub const DIAGNOSTICS: &'static str = "diagnostics";
+    /// Références et autres emplacements trouvés par un serveur de langage.
+    pub const REFERENCES: &'static str = "references";
 
     /// Type nommé `name`.
     pub fn new(name: impl Into<String>) -> Self {

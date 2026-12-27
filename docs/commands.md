@@ -286,6 +286,111 @@ Les curseurs sautent les lignes masquées (↑, ↓, ←, →) ; un curseur plac
 | `fold open-all` | Déplie tout (`mod+k mod+j`). |
 | `fold list` | Blocs repliés : ligne d'en-tête et lignes masquées. |
 
+## `lsp` — serveurs de langage
+
+Un serveur de langage (LSP) est lancé à l'ouverture du premier fichier d'un langage, un par
+langage et par racine de projet, partagé par toutes les fenêtres. La racine est le projet ouvert
+s'il contient le fichier, sinon le plus proche dossier parent qui contient un marqueur du langage
+(`Cargo.toml`, `compile_commands.json`, `package.json`…) ou `.git`. Serveurs connus : Rust
+(`rust-analyzer`), C et C++ (`clangd`), Python (`pyright-langserver`), JavaScript et TypeScript
+(`typescript-language-server`), Go (`gopls`), Markdown (`marksman`), TOML (`taplo`), JSON,
+Shell, Lua, Zig ; un autre se règle avec `[languages.<Nom>] lsp_command`.
+
+Les documents sont annoncés au serveur à l'ouverture, puis chaque modification lui est envoyée
+seule (plage et texte), dans l'encodage négocié : UTF-8 si le serveur le propose, sinon UTF-16
+(celui du protocole par défaut). Le texte complet n'est renvoyé qu'après un rechargement depuis le
+disque, une transaction de plus de 512 modifications, ou à un serveur qui le demande.
+
+Un serveur introuvable est signalé avec la façon de l'installer. Un serveur qui plante est
+relancé, trois fois au plus en trois minutes ; ensuite il reste arrêté jusqu'à `lsp restart`. À
+la fermeture de CuprIDE, les serveurs sont arrêtés proprement (`shutdown`, `exit`).
+
+| Commande | Description |
+|---|---|
+| `lsp status` | État de chaque serveur : langage, racine, état, programme, pid, encodage des positions, documents. |
+| `lsp restart [langage]` | Relance les serveurs du langage du document actif (ou du langage donné) ; ses documents lui sont réannoncés. |
+| `lsp hover` | Type et documentation du symbole sous le curseur, dans une infobulle (`mod+k mod+i`). Avec la souris : arrêtée une demi-seconde sur un symbole. Le Markdown est rendu (titres, listes, code en ligne, liens), et les blocs de code sont colorés par leur grammaire. Une touche ferme l'infobulle. |
+| `lsp signature` | Signature de l'appel sous le curseur, paramètre actif en couleur, et sa documentation (`mod+shift+espace`). Elle s'ouvre aussi seule après un caractère qui la déclenche (`(`, `,`…), suit la saisie des arguments, et se ferme quand le curseur quitte la ligne ou avec `Échap`. |
+| `lsp trace [on\|off\|toggle]` | Journal du trafic avec les serveurs, dans le journal de CuprIDE (cible `cupride_lsp::trafic`). Aussi : `[lsp] trace`. |
+
+## `completion` — complétion
+
+Les propositions du serveur de langage s'ouvrent sous le mot : à la frappe d'un mot (option
+`[editor] completion_auto`), après un caractère qui les déclenche (`.`, `->`, `::`… selon le
+serveur), ou avec `Ctrl+Espace`. La requête part sans attendre : la frappe n'est jamais
+ralentie, et les propositions s'affichent quand elles arrivent. Pendant la frappe, elles sont
+filtrées sur place (recherche floue, la casse exacte d'abord), sans redemander au serveur. La
+documentation de la proposition choisie s'affiche à côté.
+
+Tant qu'elles sont ouvertes : `↑` et `↓` (pages : `Page préc.` et `Page suiv.`) changent de
+proposition, `Entrée` ou `Tab` l'insère (avec ses imports éventuels), `Échap` les ferme ; un clic
+insère une proposition. Un snippet inséré place le curseur dans sa première zone à remplir
+(plusieurs curseurs pour une zone répétée) ; `Tab` passe à la suivante, `Maj+Tab` revient à la
+précédente, et le snippet finit à sa dernière zone ou quand le curseur en sort.
+
+| Commande | Description |
+|---|---|
+| `completion trigger` | Demande des propositions au curseur (`Ctrl+Espace`). |
+| `completion accept [--index N]` | Insère la proposition choisie, ou celle de rang `N`. |
+| `completion next`, `completion previous` | Choisit la proposition suivante ou précédente. |
+| `completion cancel` | Ferme les propositions. |
+| `completion list` | Propositions affichées, la choisie marquée d'un `>`. |
+| `snippet next`, `snippet previous` | Zone suivante ou précédente du snippet inséré. |
+
+## Navigation dans le code
+
+D'après le serveur de langage. Un seul résultat : on y va ; plusieurs : ils s'affichent dans le
+panneau des références (par fichier, avec le texte de chaque ligne ; Entrée ou un double clic
+ouvre, Espace ou un clic en aperçu).
+
+| Commande | Description |
+|---|---|
+| `lsp definition` | Va à la définition du symbole sous le curseur (`F12`). |
+| `lsp declaration` | Va à sa déclaration. |
+| `lsp implementation` | Va à son implémentation (`mod+F12`). |
+| `lsp type-definition` | Va à la définition de son type. |
+| `lsp references` | Ses références, dans le panneau des références (`Maj+F12`). |
+| `ui workspace-symbols` | Symboles du projet dans un sélecteur : les serveurs sont interrogés à chaque frappe, Entrée va au symbole (`mod+t`). |
+| `lsp workspace-symbols [requête]` | Demande les symboles du projet aux serveurs. |
+| `nav back` | Revient à l'endroit d'avant le dernier saut (`Alt+←` ; `Ctrl+-` sous macOS). |
+| `nav forward` | Repart vers l'endroit quitté (`Alt+→` ; `Ctrl+Maj+-`). |
+
+## Renommage et actions de code
+
+| Commande | Description |
+|---|---|
+| `ui rename` | Ouvre la ligne de commande préremplie avec `lsp rename` et le symbole sous le curseur (`F2`). |
+| `lsp rename <nom> [--apply]` | Renomme le symbole sous le curseur dans tout le projet. Les modifications s'affichent d'abord dans le panneau des références (chaque ligne telle qu'elle deviendra) ; `--apply` les fait tout de suite. |
+| `lsp format` | Met en forme le document, ou la sélection, par le serveur de langage (`Maj+Alt+F`). Avec `format_on_save` (`[editor]` ou `[languages.<Nom>]`), `file save` met en forme puis enregistre ; sans réponse du serveur en 2 s, le document est enregistré tel quel. |
+| `lsp apply` | Fait les modifications en aperçu. |
+| `lsp discard` | Les abandonne. |
+| `lsp code-actions` | Actions de code au curseur (corrections proposées par les diagnostics, réécritures) dans un sélecteur (`mod+.`). |
+| `lsp code-action [rang]` | Fait l'action de rang donné (à partir de 0) ; sans rang, les liste. |
+
+Les modifications d'un serveur (renommage, action de code, ou demandées par le serveur lui-même
+après une commande) changent un fichier ouvert dans son document, en une modification annulable
+à enregistrer ; un fichier fermé est réécrit sur le disque. Les créations et renommages de
+fichiers sont faits aussi.
+
+Un saut est retenu dans l'historique de navigation quand le document change, quand le curseur
+part à dix lignes ou plus sans que le texte change (aller à la ligne, recherche, plan…), et à
+chaque définition ou symbole atteint par le serveur de langage. Cent sauts au plus sont gardés.
+
+## `diagnostic` — erreurs et avertissements
+
+Les diagnostics des serveurs de langage s'affichent pendant la frappe : plage soulignée de la
+couleur de sa gravité (erreur, avertissement, information, suggestion), marqueur dans la
+gouttière (la plus grave de la ligne), message au survol de la souris et, dans la barre d'état,
+celui du diagnostic sous le curseur (élément `diagnostic`) et le nombre d'erreurs et
+d'avertissements du projet (élément `diagnostics`).
+
+| Commande | Description |
+|---|---|
+| `diagnostic next` | Va au diagnostic suivant du document, en revenant au début, et affiche son message (`F8`). |
+| `diagnostic previous` | Va au diagnostic précédent (`Maj+F8`). |
+| `diagnostic list` | Diagnostics du projet en texte : `fichier:ligne:colonne gravité : message`. |
+| `ui diagnostics` | Panneau des diagnostics du projet, par fichier ; Entrée ou un double clic ouvre à la bonne ligne, Espace ou un clic en aperçu (`mod+shift+m`). |
+
 ## `outline` — plan du document
 
 Fonctions, méthodes, types, traits, modules et macros du document (titres en Markdown), d'après
@@ -323,6 +428,7 @@ Voir [`configuration.md`](configuration.md) pour les options.
 | `view zoom-in` | Agrandit l'interface d'un cran (raccourcis `mod+=`, `mod+plus`). |
 | `view zoom-out` | Réduit l'interface d'un cran (`mod+-`). |
 | `view zoom-reset` | Revient à 100 % (`mod+0`). |
+| `view inlay-hints [on\|off\|toggle]` | Indices du serveur de langage dans le texte (types déduits, noms des paramètres), en gris, pour la session, à la place de `[view] inlay_hints`. Ils ne font pas partie du texte : le curseur les saute, un clic dessus place le curseur à leur position. |
 | `view wrap [on\|off\|toggle]` | Retour à la ligne visuel pour la session, à la place de l'option `[view] wrap` (`Alt+Z` sous Windows et Linux). |
 
 Crans : 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 et 300 %. Le zoom multiplie

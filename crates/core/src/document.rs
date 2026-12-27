@@ -207,6 +207,15 @@ pub struct Document {
     folds: Vec<std::ops::Range<usize>>,
     /// Lignes masquées par les plis, triées et fusionnées.
     hidden: Vec<std::ops::Range<usize>>,
+    /// Modifications à annoncer aux serveurs de langage depuis la dernière annonce, ou `None` si
+    /// le texte complet doit être renvoyé (rechargement, trop de modifications, pas suivi).
+    lsp_changes: Option<Vec<crate::lsp::sync::TextChange>>,
+    /// Snippet inséré dont les zones restent à parcourir (Tab).
+    pub(crate) snippet: Option<crate::snippet::SnippetSession>,
+    /// Indices du serveur de langage (position, texte affiché), décalés à chaque modification.
+    inlay_hints: Vec<(usize, String)>,
+    /// Révision pour laquelle les indices ont été demandés (`None` : à demander).
+    pub(crate) inlay_requested: Option<u64>,
 }
 
 impl Default for Document {
@@ -246,6 +255,10 @@ impl Document {
             expansions: Default::default(),
             folds: Vec::new(),
             hidden: Vec::new(),
+            lsp_changes: None,
+            snippet: None,
+            inlay_hints: Vec::new(),
+            inlay_requested: None,
         }
     }
 
@@ -533,6 +546,29 @@ impl Document {
         self.reveal_folds();
     }
 
+    /// Les serveurs de langage connaissent le texte actuel : les modifications suivantes sont
+    /// gardées pour leur être annoncées.
+    pub(crate) fn track_lsp_changes(&mut self) {
+        self.lsp_changes = Some(Vec::new());
+    }
+
+    /// Modifications à annoncer aux serveurs depuis la dernière annonce, ou `None` s'il faut
+    /// renvoyer le texte complet. Le suivi reprend à zéro.
+    pub(crate) fn take_lsp_changes(&mut self) -> Option<Vec<crate::lsp::sync::TextChange>> {
+        self.lsp_changes.replace(Vec::new())
+    }
+
+    /// Indices du serveur de langage : position (en octets) et texte, triés.
+    pub fn inlay_hints(&self) -> &[(usize, String)] {
+        &self.inlay_hints
+    }
+
+    /// Remplace les indices (ceux d'un serveur de langage, ou d'un plugin).
+    pub fn set_inlay_hints(&mut self, mut hints: Vec<(usize, String)>) {
+        hints.sort_by_key(|(offset, _)| *offset);
+        self.inlay_hints = hints;
+    }
+
     /// Plis du document (voir [`Document::fold`]).
     pub fn folds(&self) -> &[std::ops::Range<usize>] {
         &self.folds
@@ -753,6 +789,26 @@ impl Document {
             selections.map_all(edits);
         }
         self.map_folds(edits);
+        if let Some(snippet) = &mut self.snippet {
+            snippet.map(edits);
+        }
+        for (offset, _) in &mut self.inlay_hints {
+            for edit in edits {
+                *offset = edit.map_offset(*offset, cupride_text::Assoc::After);
+            }
+        }
+        if self.lsp_changes.is_some() && !edits.is_empty() {
+            let changes = crate::lsp::sync::text_changes(&mut self.buffer, edits);
+            match (changes, &mut self.lsp_changes) {
+                (Some(changes), Some(pending))
+                    if pending.len() + changes.len()
+                        <= crate::lsp::sync::MAX_INCREMENTAL_CHANGES =>
+                {
+                    pending.extend(changes);
+                }
+                _ => self.lsp_changes = None,
+            }
+        }
         // Tree-sitter reçoit les modifications : seule la zone modifiée est réanalysée.
         if let Some(syntax) = &mut self.syntax {
             syntax.edited(&mut self.buffer, edits);

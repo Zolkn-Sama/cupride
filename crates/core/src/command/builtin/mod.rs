@@ -1,17 +1,25 @@
 //! Commandes intégrées au noyau. Leur référence est tenue dans `docs/commands.md`.
 
+mod completion;
 mod config;
+mod diagnostics;
 mod edit;
 mod explorer;
 mod file;
 mod folds;
+mod format;
+mod goto;
+mod hover;
 mod keys;
 mod layout;
 mod lines;
+mod lsp;
+mod navigation;
 mod notifications;
 mod pairs;
 mod panel;
 mod recovery;
+mod refactor;
 mod search;
 mod structure;
 mod syntax;
@@ -50,6 +58,14 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     structure::register(registry)?;
     pairs::register(registry)?;
     folds::register(registry)?;
+    lsp::register(registry)?;
+    diagnostics::register(registry)?;
+    completion::register(registry)?;
+    hover::register(registry)?;
+    navigation::register(registry)?;
+    goto::register(registry)?;
+    refactor::register(registry)?;
+    format::register(registry)?;
     Ok(())
 }
 

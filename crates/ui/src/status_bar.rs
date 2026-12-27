@@ -17,6 +17,9 @@ use crate::label::Label;
 use crate::style::Style;
 use crate::theme::Theme;
 
+/// Longueur maximale du message de l'élément `diagnostic`, en caractères.
+const MAX_DIAGNOSTIC_CHARS: usize = 90;
+
 /// Ce que les éléments peuvent lire.
 #[derive(Debug, Clone, Copy)]
 pub struct StatusContext<'a> {
@@ -111,6 +114,29 @@ impl Default for StatusElements {
             } else {
                 "UTF-8".to_owned()
             })
+        });
+        elements.register("diagnostic", |c| {
+            let document = c.document()?;
+            let head = c.selections()?.primary().head;
+            let line = document.buffer().byte_to_line(head).ok()?;
+            let diagnostics = c.editor.diagnostics().for_path(document.path()?);
+            // Celui qui contient le curseur, sinon le premier de sa ligne.
+            let found = diagnostics
+                .iter()
+                .find(|d| {
+                    d.byte_range(document.buffer())
+                        .is_some_and(|r| r.start <= head && head <= r.end)
+                })
+                .or_else(|| diagnostics.iter().find(|d| d.line == line))?;
+            let label = found.label();
+            Some(match label.char_indices().nth(MAX_DIAGNOSTIC_CHARS) {
+                Some((cut, _)) => format!("{}…", &label[..cut]),
+                None => label,
+            })
+        });
+        elements.register("diagnostics", |c| {
+            let (errors, warnings, _) = c.editor.diagnostics().counts();
+            (errors + warnings > 0).then(|| format!("✖ {errors} ⚠ {warnings}"))
         });
         elements.register("language", |c| {
             let document = c.document()?;

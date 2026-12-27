@@ -36,6 +36,7 @@
 
 mod blink;
 mod command_line;
+mod completion_popup;
 mod editor_view;
 mod explorer;
 mod find_bar;
@@ -45,6 +46,8 @@ mod gutter;
 mod history;
 mod label;
 pub mod layout;
+mod locations_view;
+mod markdown;
 mod mouse;
 mod panels;
 mod picker;
@@ -55,10 +58,12 @@ mod style;
 mod text_input;
 mod theme;
 mod toasts;
+mod tooltip;
 pub mod wrap;
 
 pub use blink::{BLINK_IDLE_STOP, CursorBlink};
 pub use command_line::{CommandLine, MessageKind};
+pub use completion_popup::CompletionPopup;
 pub use editor_view::{DisplayOptions, EditorView, Pointer, Preedit, ViewSettings, WHEEL_LINES};
 pub use explorer::{Entry, ExplorerTree, ExplorerView, Row};
 pub use find_bar::{FindBar, FindOption};
@@ -67,6 +72,8 @@ pub use fuzzy::{Found, Fuzzy};
 pub use gutter::GutterMarker;
 pub use history::{CommandHistory, HISTORY_LIMIT};
 pub use label::Label;
+pub use locations_view::{LocationsView, severity_color};
+pub use markdown::markdown_lines;
 pub use mouse::{ClickCounter, ClickModifiers, MULTI_CLICK_DELAY, MouseSelection};
 pub use panels::{
     PanelContext, PanelView, PanelViews, Tab, ViewAction, ViewFactory, ViewRegistry, Zone,
@@ -79,3 +86,4 @@ pub use style::Style;
 pub use text_input::{InputEvent, TextInput};
 pub use theme::{DEFAULT_THEME, ParsedTheme, SyntaxColors, Theme, Themes};
 pub use toasts::{MAX_TOASTS, Toasts};
+pub use tooltip::{Tooltip, TooltipLine};

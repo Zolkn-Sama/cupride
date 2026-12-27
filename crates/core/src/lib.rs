@@ -4,11 +4,13 @@
 //!   Chaque document affiché l'est dans un panneau ; le panneau actif décide du document actif
 //!   ([`NewPanel`] : où placer un nouveau panneau).
 //! - [`brackets`] : parenthèse correspondante, paires fermées automatiquement.
+//! - [`diagnostics`] : diagnostics des serveurs de langage, listes d'emplacements.
 //! - [`clipboard`] : presse-papiers, fourni par l'application (mémoire par défaut).
 //! - [`command`] : registre unique des commandes, utilisé par toutes les sources d'actions.
 //! - [`config`] : configuration TOML de l'utilisateur.
 //! - [`events`] : événements publiés par le noyau (document ouvert, modifié, enregistré,
 //!   fermé, focus changé).
+//! - [`lsp`] : serveurs de langage, un par langage et par racine de projet.
 //! - [`notifications`] : informations, avertissements et erreurs, avec leur historique.
 //! - [`keymap`] : raccourcis clavier, simples ou en séquence, sans aucune logique.
 //! - [`Document`] : un texte, son fichier, son historique et ses sélections.
@@ -21,7 +23,9 @@
 pub mod brackets;
 pub mod clipboard;
 pub mod command;
+pub mod completion;
 pub mod config;
+pub mod diagnostics;
 pub mod disk;
 mod document;
 mod editor;
@@ -29,13 +33,16 @@ pub mod events;
 pub mod indent;
 pub mod keymap;
 pub mod language;
+pub mod lsp;
 pub mod monitors;
+pub mod navigation;
 pub mod notifications;
 mod panels;
 pub mod project_search;
 pub mod recovery;
 pub mod search;
 pub mod session;
+pub mod snippet;
 mod ui_request;
 mod windows;
 
