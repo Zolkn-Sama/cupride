@@ -69,6 +69,12 @@ pub fn check(dir: &Path, base: Option<&Path>, archives: bool) -> anyhow::Result<
                     .problems
                     .push(format!("{label} : version publiée deux fois"));
             }
+            if !cupride_pkg::valid_license(&release.license) {
+                review.problems.push(format!(
+                    "{label} : licence absente ou pas une expression SPDX (« {} »)",
+                    release.license
+                ));
+            }
             if let Err(error) = verify_signature(
                 name,
                 release,

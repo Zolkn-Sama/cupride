@@ -201,7 +201,7 @@ La **cuprite** est un oxyde de cuivre : dans la communauté Rust, réécrire un 
 
 ## Licence
 
-CuprIDE est distribué sous double licence, au choix :
+CuprIDE est distribué sous double licence, au choix ([`LICENSE`](LICENSE), identifiant SPDX `MIT OR Apache-2.0`) :
 
 - Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE) ou <https://www.apache.org/licenses/LICENSE-2.0>)
 - MIT ([`LICENSE-MIT`](LICENSE-MIT) ou <https://opensource.org/licenses/MIT>)
