@@ -11,10 +11,11 @@ vérifient en natif, en mode release.
 | Mesure | Objectif | Statut |
 |---|---|---|
 | Insertion au milieu d'un fichier de 100 Mo | < 1 ms | ✅ 0,72 µs (2026-11-19) |
-| Démarrage | < 100 ms | à mesurer (phase 3) |
-| Mémoire au repos | < 50 Mo | ❌ 85 Mo, fenêtre vide sans GPU (2026-11-19) |
-| CPU au repos | 0 % | ✅ 0,00 s de CPU en 20 s, fenêtre vide (2026-11-19) |
-| Latence de frappe | imperceptible | ✅ 0,66 ms de la touche à l'image rendue, hors synchronisation de l'écran (2026-11-21) |
+| Démarrage du noyau (éditeur, fichier de 10 000 lignes ouvert et analysé) | < 100 ms | ✅ 19 ms (2026-12-28) |
+| Démarrage de l'application, jusqu'à la première image | < 100 ms | ❌ 290 à 400 ms, caches chauds ; ~1 s au premier lancement (2026-12-28) |
+| Mémoire au repos | < 50 Mo | ✅ noyau 22,6 Mo ; ❌ application 120 Mo, fenêtre et GPU compris (2026-12-28) |
+| CPU au repos | 0 % | ✅ 0,01 % (noyau), 0,05 % (application) (2026-12-28) |
+| Latence de frappe | imperceptible | ✅ 0,66 ms de la touche à l'image rendue, hors synchronisation de l'écran (2026-11-21) ; traitement dans le noyau 0,68 ms (99e centile 2,4 ms) (2026-12-28) |
 
 ## Buffer de texte (`cupride-text`)
 
@@ -158,3 +159,43 @@ Lecture : au démarrage, seuls les manifestes sont lus ; aucun composant n'est c
 instancié, et le moteur `wasmtime` n'existe pas tant qu'aucun plugin n'est déclenché. Le coût d'un
 plugin installé est celui de la lecture d'un petit fichier TOML (environ 16 µs) : des centaines de
 plugins ne changent pas le démarrage de façon perceptible.
+
+## Suivi continu
+
+L'outil `cupride-perf` mesure les objectifs ci-dessus, les compare à des seuils et les historise :
+
+```sh
+cargo run --release -p cupride-perf                              # noyau, sans interface
+cargo build --release -p cupride-app
+cargo run --release -p cupride-perf -- --app target/release/cupride   # et l'application
+cargo run --release -p cupride-perf -- --check                   # seuils : code 1 si dépassés
+cargo run --release -p cupride-perf -- --app target/release/cupride \
+    --record docs/perf.md --machine "Apple M3 Pro, macOS"         # ajoute une ligne ci-dessous
+```
+
+- **Noyau, sans interface** : création de l'éditeur, ouverture d'un fichier de 10 000 lignes de
+  Rust et fin de son analyse syntaxique (médiane de 7 démarrages, le premier à part) ; mémoire
+  résidente au repos, fichier ouvert ; CPU pendant 2 s de repos ; traitement de 400 frappes au
+  milieu du fichier (commande, document, analyse incrémentale), médiane et 99e centile. Ces
+  mesures tournent partout.
+- **Application** (`--app`) : le binaire, lancé en instance indépendante avec `CUPRIDE_PERF=1`,
+  mesure lui-même le temps de son lancement à sa première image présentée et sa mémoire, puis son
+  CPU pendant 3 s de repos une fois le curseur arrêté de clignoter, et écrit ses mesures sur sa
+  sortie. Il faut un écran et un GPU : elles se font sur une machine de développement.
+
+Les seuils sont dans [`tools/perf/thresholds.toml`](../tools/perf/thresholds.toml) : les
+objectifs, multipliés par une tolérance (2 par défaut, `--tolerance` la remplace) qui absorbe le
+bruit des machines partagées. La CI (workflow `Performances`) mesure le noyau sur les trois OS à
+chaque push sur `dev` et `main`, chaque semaine et à la demande, vérifie les seuils et garde les mesures
+en artefact (`perf-<os>.json`). Une régression fait échouer le workflow ; une série notable
+s'ajoute ici avec `--record`.
+
+Lecture de la série du 2026-12-28 : le noyau est bien sous ses objectifs. L'application démarre
+en 290 à 400 ms (polices à +70 ms, fenêtre à +165 ms, GPU prêt aussitôt, première image vers
++290 ms) : le reste est la création de la fenêtre, la préparation du rendu et la première
+image ; le premier lancement après une compilation paie en plus le chargement à froid (~1 s).
+Sa mémoire (120 Mo) est surtout celle des bibliothèques du système et du GPU (voir RENDER-01).
+
+| Date | Commit | Machine | Démarrage noyau | Mémoire noyau | CPU repos noyau | Frappe p50 / p99 | Démarrage appli | Mémoire appli | CPU repos appli |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-28 | `fc027f5` | Apple M3 Pro, macOS | 19,0 ms | 22,6 Mo | 0,01 % | 0,678 / 2,434 ms | 403 ms | 120 Mo | 0,05 % |
