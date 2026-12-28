@@ -7,10 +7,14 @@
 //!   incrémentale ([`Index::update`]) et gardé en cache pour fonctionner hors ligne.
 
 mod http;
+mod install;
 mod manifest;
 mod registry;
 
 pub use http::{HttpIndex, download, source};
+pub use install::{
+    AuthorKey, CURRENT_FILE, InstallError, Installed, Prepared, Store, pack, verify,
+};
 pub use manifest::{
     FileSection, Kind, LanguageSection, MANIFEST_FILE, ManifestError, PackageManifest,
     ServerSection, valid_name,

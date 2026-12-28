@@ -402,6 +402,46 @@ impl PackageManifest {
         Ok(())
     }
 
+    /// Permissions déclarées par un plugin, en clair, à montrer avant l'installation (mêmes
+    /// noms que `plugin permissions`).
+    pub fn permissions(&self) -> Vec<String> {
+        let Some(table) = self
+            .plugin
+            .as_ref()
+            .and_then(|p| p.get("permissions"))
+            .and_then(toml::Value::as_table)
+        else {
+            return Vec::new();
+        };
+        let mut list = Vec::new();
+        if table.get("documents").and_then(toml::Value::as_str) == Some("write") {
+            list.push("documents.write".to_owned());
+        }
+        for name in ["commands", "clipboard", "network", "process"] {
+            if table.get(name).and_then(toml::Value::as_bool) == Some(true) {
+                list.push(name.to_owned());
+            }
+        }
+        for scope in table
+            .get("files")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let path = scope
+                .get("path")
+                .and_then(toml::Value::as_str)
+                .unwrap_or("?");
+            let write = scope.get("write").and_then(toml::Value::as_bool) == Some(true);
+            list.push(if write {
+                format!("files+write:{path}")
+            } else {
+                format!("files:{path}")
+            });
+        }
+        list
+    }
+
     /// Contenu du `plugin.toml` d'un paquet de plugin : la section `[plugin]`, avec le nom,
     /// la version et l'API du paquet.
     pub fn plugin_toml(&self) -> Option<String> {
@@ -461,6 +501,7 @@ description = "Dit bonjour"
         assert_eq!(plugin["version"].as_str(), Some("1.2.0"));
         assert_eq!(plugin["api"].as_str(), Some("0.1.0"));
         assert!(plugin["permissions"]["commands"].as_bool().unwrap());
+        assert_eq!(manifest.permissions(), ["commands"]);
     }
 
     #[test]
