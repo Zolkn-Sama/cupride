@@ -3,10 +3,19 @@
 //! - [`PackageManifest`] : `package.toml`, un format pour tous les types de paquets
 //!   ([`Kind`] : plugin, langage, thème, jeu de raccourcis), vérifié avec des erreurs qui
 //!   nomment le champ en cause ([`ManifestError`]).
+//! - [`Index`] : index du registre (dépôt Git lu en fichiers bruts), mis à jour de façon
+//!   incrémentale ([`Index::update`]) et gardé en cache pour fonctionner hors ligne.
 
+mod http;
 mod manifest;
+mod registry;
 
+pub use http::{HttpIndex, download, source};
 pub use manifest::{
     FileSection, Kind, LanguageSection, MANIFEST_FILE, ManifestError, PackageManifest,
     ServerSection, valid_name,
+};
+pub use registry::{
+    CONFIG_FILE, Entry, Fetch, Index, KEYS_FILE, LocalIndex, PACKAGES_DIR, RegistryConfig,
+    RegistryError, Release, SNAPSHOT_FILE, UpdateReport, sha256_hex, write_index,
 };
