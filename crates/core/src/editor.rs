@@ -98,6 +98,10 @@ pub struct Editor {
     pub(crate) jumps: crate::navigation::Jumps,
     /// Emplacements du panneau des références.
     pub(crate) references: crate::diagnostics::LocationList,
+    /// Erreurs reconnues dans la sortie de la dernière tâche terminée.
+    pub(crate) task_problems: crate::diagnostics::LocationList,
+    /// Dernière tâche lancée, pour `task rerun`.
+    pub(crate) last_task: Option<String>,
     /// Numéro de la dernière demande d'emplacements.
     pub(crate) locations_generation: u64,
     /// Symboles du projet reçus, et numéro de leur demande.
@@ -181,6 +185,8 @@ impl Editor {
                 PanelKind::SEARCH,
                 PanelKind::DIAGNOSTICS,
                 PanelKind::REFERENCES,
+                PanelKind::TERMINAL,
+                PanelKind::PROBLEMS,
             ]
             .into_iter()
             .map(ToOwned::to_owned)
@@ -219,6 +225,8 @@ impl Editor {
             pending_change: None,
             code_actions: Vec::new(),
             references: crate::diagnostics::LocationList::default(),
+            task_problems: crate::diagnostics::LocationList::default(),
+            last_task: None,
             locations_generation: 0,
             workspace_symbols: Vec::new(),
             workspace_symbols_generation: 0,
@@ -778,8 +786,47 @@ impl Editor {
         match kind {
             crate::layout::PanelKind::DIAGNOSTICS => Some(self.diagnostics_list()),
             crate::layout::PanelKind::REFERENCES => Some(self.references.clone()),
+            crate::layout::PanelKind::PROBLEMS => Some(self.task_problems.clone()),
             _ => None,
         }
+    }
+
+    /// Sortie de la tâche `task` terminée : ses erreurs sont reconnues (formats de la tâche) et
+    /// remplacent celles du panneau des problèmes. Renvoie le nombre d'erreurs et
+    /// d'avertissements trouvés.
+    pub fn set_task_output(&mut self, task: &str, output: &str) -> usize {
+        let root = self.task_root();
+        let file = crate::tasks::TaskFile::load(&root).unwrap_or_default();
+        let (matchers, dir) = match file.get(task) {
+            Some(t) => (
+                file.matchers_for(t),
+                t.cwd.as_ref().map_or(root.clone(), |c| root.join(c)),
+            ),
+            None => (
+                file.matchers_for(&crate::tasks::Task {
+                    name: task.to_owned(),
+                    command: String::new(),
+                    cwd: None,
+                    matchers: Vec::new(),
+                    env: std::collections::BTreeMap::new(),
+                }),
+                root,
+            ),
+        };
+        let problems = crate::tasks::find_problems(output, &matchers, &dir);
+        self.locations_generation += 1;
+        self.task_problems =
+            crate::tasks::problems_list(task, &problems, self.locations_generation);
+        self.flush_events();
+        problems.len()
+    }
+
+    /// Racine des tâches : le projet ouvert, sinon le dossier courant.
+    pub(crate) fn task_root(&self) -> std::path::PathBuf {
+        self.project()
+            .map(ToOwned::to_owned)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default()
     }
 
     /// Diagnostics du projet, en liste d'emplacements.

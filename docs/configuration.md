@@ -230,6 +230,8 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `diagnostic next` | `F8` | `F8` |
 | `diagnostic previous` | `Maj+F8` | `Maj+F8` |
 | `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |
+| `terminal new` | ``Ctrl+` `` | ``Ctrl+` `` |
+| `task rerun` | `Ctrl+Maj+B` | `Cmd+Maj+B` |
 | `ui outline` | `Ctrl+Maj+O` | `Cmd+Maj+O` |
 | `ui find` | `Ctrl+F` | `Cmd+F` |
 | `ui replace` | `Ctrl+H` | `Option+Cmd+F` |
@@ -323,6 +325,18 @@ Les fichiers des thèmes intégrés servent d'exemples complets :
 |---|---|---|---|
 | `enabled` | `true`, `false` | `true` | Lancer des serveurs de langage. |
 | `trace` | `true`, `false` | `false` | Journal du trafic avec les serveurs (cible `cupride_lsp::trafic`), pour le débogage. |
+
+## `[terminal]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `shell` | programme | `""` | Shell du terminal intégré. Vide : celui de l'utilisateur, `$SHELL` (sinon celui de la base des utilisateurs) lancé en shell de connexion sous Linux et macOS, `%ComSpec%` (`cmd.exe`) sous Windows. Sinon un programme cherché dans le `PATH` : `"pwsh"`, `"fish"`, `"/bin/bash"`… |
+| `shell_args` | liste | `[]` | Arguments du shell, par exemple `["-l"]` pour lancer en shell de connexion un shell choisi. |
+| `scrollback` | nombre | `10000` | Lignes d'historique gardées par terminal. |
+
+Le shell reçoit `TERM=xterm-256color`, `COLORTERM=truecolor` et `TERM_PROGRAM=CuprIDE`, et
+démarre dans le dossier du projet. La taille de la zone du terminal lui est transmise à chaque
+redimensionnement.
 
 ## Fichier par défaut
 
@@ -428,6 +442,18 @@ Les fichiers des thèmes intégrés servent d'exemples complets :
 # (window new --monitor, window move) : "fullscreen" (plein écran sur cet écran) ou
 # "compositor" (le compositeur choisit). Une notification le signale. Sans effet ailleurs.
 # wayland_placement = "fullscreen"
+
+[terminal]
+# Shell du terminal intégré. Vide : celui de l'utilisateur ($SHELL, lancé en shell de connexion,
+# sous Linux et macOS ; %ComSpec% sous Windows). Sinon un programme, cherché dans le PATH,
+# par exemple "pwsh", "fish" ou "/bin/bash".
+# shell = ""
+
+# Arguments du shell, par exemple ["-l"] pour un shell de connexion choisi ci-dessus.
+# shell_args = []
+
+# Lignes d'historique gardées par terminal (remontées à la molette ou avec Maj+Page précédente).
+# scrollback = 10000
 
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].

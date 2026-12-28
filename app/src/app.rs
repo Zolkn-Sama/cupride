@@ -29,7 +29,7 @@ use cupride_render::{Acquire, Gpu, Rect, Renderer, TextSystem, WindowSurface};
 use cupride_ui::{
     ClickCounter, ClickModifiers, CommandHistory, CommandLine, CursorBlink, EditorView, FindBar,
     Focus, MouseSelection, PanelViews, Picker, Pointer, Preedit, StatusBar, StatusContext,
-    StatusElements, Theme, Themes, Toasts, ViewAction, ViewRegistry, ViewSettings, WHEEL_LINES,
+    StatusElements, Theme, Themes, Toasts, ViewAction, ViewSettings, WHEEL_LINES,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
@@ -46,6 +46,7 @@ mod find;
 mod hover;
 mod overlays;
 mod pickers;
+mod terminals;
 
 use overlays::{CompletionCycle, Element};
 use pickers::PickerKind;
@@ -224,6 +225,12 @@ pub(crate) struct App {
     toasts: Toasts,
     /// Erreur qui a empêché de démarrer.
     fatal: Option<String>,
+    /// Sessions des terminaux intégrés, partagées par les vues de toutes les fenêtres.
+    terminals: cupride_ui::SharedTerminals,
+    /// Panneau qui a reçu le dernier clic et suit le glisser de la souris (terminal).
+    view_drag: Option<PanelId>,
+    /// Terminal de chaque tâche lancée, réutilisé quand elle est relancée.
+    task_panels: HashMap<String, PanelId>,
 }
 
 impl App {
@@ -240,6 +247,11 @@ impl App {
             .set_waker(cupride_core::lsp::Waker::new(move || {
                 let _ = lsp_waker.send_event(AppEvent::Lsp);
             }));
+        // Les terminaux intégrés réveillent la boucle quand leur processus écrit.
+        let terminal_waker = proxy.clone();
+        let terminals = cupride_ui::Terminals::shared(cupride_terminal::Waker::new(move || {
+            let _ = terminal_waker.send_event(AppEvent::Terminal);
+        }));
         // Les analyses syntaxiques longues se font dans un thread, qui réveille la boucle.
         let waker = proxy.clone();
         editor.set_syntax_waker(cupride_core::syntax::Waker::new(move || {
@@ -345,6 +357,9 @@ impl App {
             close_guard: CloseGuard::default(),
             toasts: Toasts::default(),
             fatal: None,
+            terminals,
+            view_drag: None,
+            task_panels: HashMap::new(),
         }
     }
 
@@ -401,6 +416,18 @@ impl App {
             && self.resolver.pending().is_empty()
             && let Some(panel) = self.keyboard_panel()
         {
+            // Texte tapé, pour une vue qui le reçoit (terminal). Sous Windows et Linux, Alt+touche
+            // reste une combinaison (le terminal l'envoie précédée d'Échap).
+            let alt_is_meta = !cfg!(target_os = "macos") && self.modifiers.alt_key();
+            if !alt_is_meta
+                && let Some(text) = input::text_to_insert(event.text.as_deref(), self.modifiers)
+                && let Some(state) = self.windows.get_mut(&self.current)
+                && let Some(view) = state.views.view_mut(panel).filter(|v| v.wants_text())
+            {
+                let action = view.text(text);
+                self.view_action(action, start);
+                return;
+            }
             let combo = input::combo(
                 &event.logical_key,
                 &event.key_without_modifiers(),
@@ -496,8 +523,20 @@ impl App {
             Ime::Commit(text) => {
                 self.composing = false;
                 self.clear_preedit();
-                if !self.overlay_commit(&text) && self.keyboard_panel().is_none() {
-                    self.insert(&text, Instant::now());
+                if self.overlay_commit(&text) {
+                    return;
+                }
+                match self.keyboard_panel() {
+                    None => self.insert(&text, Instant::now()),
+                    Some(panel) => {
+                        let action = self
+                            .windows
+                            .get_mut(&self.current)
+                            .and_then(|s| s.views.view_mut(panel))
+                            .filter(|v| v.wants_text())
+                            .map_or(ViewAction::Ignored, |v| v.text(&text));
+                        self.view_action(action, Instant::now());
+                    }
                 }
             }
             Ime::Enabled => {}
@@ -555,6 +594,8 @@ impl App {
     /// rechargés, curseur rallumé et nouvelle image.
     fn after_any_command(&mut self, start: Instant) {
         self.process_ui_requests();
+        self.prune_terminals();
+        self.sync_terminal_launch();
         // Barre de recherche ouverte : le texte ou le document actif ont pu changer.
         if self.find.is_some() {
             self.start_search();
@@ -703,13 +744,18 @@ impl App {
                     let clicks = self
                         .clicks
                         .click(now, x, y, state.window.scale_factor() as f32);
+                    let modifiers = input::modifiers(self.modifiers);
                     state
                         .views
                         .view_mut(panel)
-                        .map_or(ViewAction::Ignored, |view| view.click(x, y, clicks))
+                        .map_or(ViewAction::Ignored, |view| {
+                            view.set_modifiers(modifiers);
+                            view.click(x, y, clicks)
+                        })
                 }
                 None => ViewAction::Ignored,
             };
+            self.view_drag = Some(panel);
             self.view_action(action, now);
             return;
         }
@@ -917,6 +963,21 @@ impl App {
                 Pointer::ResizeHorizontal => CursorIcon::ColResize,
                 Pointer::ResizeVertical => CursorIcon::RowResize,
             });
+        }
+        if let Some(panel) = self.view_drag {
+            let modifiers = input::modifiers(self.modifiers);
+            let action = self
+                .windows
+                .get_mut(&self.current)
+                .and_then(|s| s.views.view_mut(panel))
+                .map_or(ViewAction::Ignored, |view| {
+                    view.set_modifiers(modifiers);
+                    view.drag(x, y)
+                });
+            if action != ViewAction::Ignored {
+                self.view_action(action, Instant::now());
+            }
+            return;
         }
         if !self.mouse.is_dragging() {
             self.update_hover(x, y);
@@ -1176,7 +1237,7 @@ impl App {
         let renderer = Renderer::new(gpu, surface.format());
         let settings = ViewSettings::from_config(self.editor.config());
         let views = PanelViews::new(
-            ViewRegistry::default(),
+            terminals::view_registry(&self.terminals),
             settings,
             window.scale_factor() as f32 * self.editor.zoom(),
         )
@@ -1743,6 +1804,7 @@ impl ApplicationHandler<AppEvent> for App {
                     self.redraw_all();
                 }
             }
+            AppEvent::Terminal => self.poll_terminals(),
             AppEvent::SyntaxParsed => {
                 if self.editor.poll_syntax() {
                     self.redraw_all();
@@ -1842,6 +1904,15 @@ impl ApplicationHandler<AppEvent> for App {
             } => match state {
                 ElementState::Pressed => self.mouse_pressed(),
                 ElementState::Released => {
+                    if let Some(panel) = self.view_drag.take() {
+                        let (x, y) = self.mouse_position;
+                        let action = self
+                            .windows
+                            .get_mut(&self.current)
+                            .and_then(|s| s.views.view_mut(panel))
+                            .map_or(ViewAction::Ignored, |view| view.release(x, y));
+                        self.view_action(action, Instant::now());
+                    }
                     self.divider_drag = None;
                     self.drop_tab();
                     self.mouse.release();

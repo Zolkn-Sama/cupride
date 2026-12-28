@@ -45,6 +45,10 @@ impl PanelKind {
     pub const DIAGNOSTICS: &'static str = "diagnostics";
     /// Références et autres emplacements trouvés par un serveur de langage.
     pub const REFERENCES: &'static str = "references";
+    /// Terminal intégré.
+    pub const TERMINAL: &'static str = "terminal";
+    /// Erreurs reconnues dans la sortie d'une tâche.
+    pub const PROBLEMS: &'static str = "problems";
 
     /// Type nommé `name`.
     pub fn new(name: impl Into<String>) -> Self {

@@ -10,6 +10,7 @@ members = [
     "crates/ipc",
     "crates/syntax",
     "crates/lsp",
+    "crates/terminal",
     "tools/repl",
 ]
 default-members = ["app"]
@@ -33,6 +34,7 @@ cupride-ui = { path = "crates/ui" }
 cupride-ipc = { path = "crates/ipc" }
 cupride-syntax = { path = "crates/syntax" }
 cupride-lsp = { path = "crates/lsp" }
+cupride-terminal = { path = "crates/terminal" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
 anyhow = "1.0.100"
@@ -81,6 +83,11 @@ tree-sitter-c = "0.24.2"
 tree-sitter-md = "0.5.4"
 tree-sitter-rust = "0.24.2"
 streaming-iterator = "0.1.9"
+
+# Terminal intégré : pseudo-terminal sur les trois OS (ConPTY sous Windows)
+portable-pty = "0.9.0"
+# Émulation : séquences d'échappement, grille de caractères, historique (le moteur d'Alacritty)
+alacritty_terminal = { version = "0.26.0", default-features = false }
 
 # Journalisation
 tracing = "0.1.41"

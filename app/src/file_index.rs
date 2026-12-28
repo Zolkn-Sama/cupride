@@ -36,6 +36,8 @@ pub(crate) enum AppEvent {
     SyntaxParsed,
     /// Un serveur de langage a envoyé des messages.
     Lsp,
+    /// Un terminal intégré a écrit, ou son processus s'est terminé.
+    Terminal,
 }
 
 /// Ce que le thread d'indexation envoie.

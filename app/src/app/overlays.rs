@@ -65,6 +65,8 @@ impl App {
                 UiRequest::PlaceWindow { window, monitor } => {
                     self.place_window(window, monitor);
                 }
+                UiRequest::Terminal { panel, action } => self.terminal_action(panel, action),
+                UiRequest::RunTask(run) => self.run_task(run),
                 UiRequest::Reveal(path) => {
                     for state in self.windows.values_mut() {
                         for view in state.views.views_mut() {

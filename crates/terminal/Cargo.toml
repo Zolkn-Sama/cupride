@@ -1,0 +1,19 @@
+[package]
+name = "cupride-terminal"
+description = "Terminal intégré de CuprIDE : pseudo-terminal et shell de l'utilisateur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+alacritty_terminal.workspace = true
+portable-pty.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
