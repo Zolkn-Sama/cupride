@@ -1,0 +1,19 @@
+[package]
+name = "rust"
+version = "0.1.0"
+kind = "language"
+description = "Rust : coloration et structure (Tree-sitter), serveur rust-analyzer, débogage lldb-dap"
+authors = ["CuprIDE"]
+license = "MIT"
+keywords = ["langage", "tree-sitter"]
+
+[language]
+name = "Rust"
+extensions = ["rs"]
+grammar = "tree-sitter-rust.wasm"
+queries = "queries"
+comment = "//"
+indent_style = "spaces"
+indent_width = 4
+lsp = { command = "rust-analyzer", args = [], install = "rustup component add rust-analyzer" }
+dap = { command = "lldb-dap", args = [], install = "LLVM (lldb-dap)" }

@@ -1,0 +1,21 @@
+# Fichiers repris de tree-sitter-rust (v0.24.2, licence MIT), épinglés par leur empreinte.
+
+[[fetch]]
+url = "https://github.com/tree-sitter/tree-sitter-rust/releases/download/v0.24.2/tree-sitter-rust.wasm"
+sha256 = "24c89bd9252255e4aebbcbd7d2d308bd92c86dd95a130fdc80efa49577b8d738"
+to = "tree-sitter-rust.wasm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/v0.24.2/queries/highlights.scm"
+sha256 = "0f0343107f14a7690157f51090a979eb8f8bfe4eada7c61763ddb4c54b1311d1"
+to = "queries/highlights.scm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/v0.24.2/queries/tags.scm"
+sha256 = "f22867fdebde5cb091861c08d34690dc2540f4318068bf81be9f6b0d348ab8c1"
+to = "queries/tags.scm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/v0.24.2/queries/injections.scm"
+sha256 = "723146f179bc0edfba2f51731c99afce8bed3b677dfb4435c303859fae299ba5"
+to = "queries/injections.scm"

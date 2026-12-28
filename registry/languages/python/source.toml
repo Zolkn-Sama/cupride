@@ -1,0 +1,16 @@
+# Fichiers repris de tree-sitter-python (v0.25.0, licence MIT), épinglés par leur empreinte.
+
+[[fetch]]
+url = "https://github.com/tree-sitter/tree-sitter-python/releases/download/v0.25.0/tree-sitter-python.wasm"
+sha256 = "16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47"
+to = "tree-sitter-python.wasm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-python/v0.25.0/queries/highlights.scm"
+sha256 = "a6708f209381618e2b398972c8f1ccd892f0c064eab35a2a3f911c3e22e79a7e"
+to = "queries/highlights.scm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-python/v0.25.0/queries/tags.scm"
+sha256 = "d0f3e577878167bfabc30e526e497bce58d1699b9bcabf8ab3a50698efb5ca3e"
+to = "queries/tags.scm"

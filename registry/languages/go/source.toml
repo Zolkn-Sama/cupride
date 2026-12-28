@@ -1,0 +1,16 @@
+# Fichiers repris de tree-sitter-go (v0.25.0, licence MIT), épinglés par leur empreinte.
+
+[[fetch]]
+url = "https://github.com/tree-sitter/tree-sitter-go/releases/download/v0.25.0/tree-sitter-go.wasm"
+sha256 = "9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7"
+to = "tree-sitter-go.wasm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-go/v0.25.0/queries/highlights.scm"
+sha256 = "81182c986547eba7fa6316e82dfd621fb13b8fc89efac85432aee51a48ed0896"
+to = "queries/highlights.scm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-go/v0.25.0/queries/tags.scm"
+sha256 = "d1a9b1f678fe0278b85054e2dc56a28ef26aa478b8c88fb2b0dd83cdcdb9db35"
+to = "queries/tags.scm"
