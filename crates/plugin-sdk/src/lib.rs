@@ -55,7 +55,7 @@ pub type DocumentId = u64;
 pub type PanelId = u64;
 
 /// Événement de l'IDE.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// Document ouvert.
     Opened(DocumentId),
@@ -67,6 +67,10 @@ pub enum Event {
     Changed(DocumentId),
     /// Document actif changé.
     FocusChanged(Option<DocumentId>),
+    /// Fichiers ou dossiers surveillés ([`files::watch`]) changés.
+    FilesChanged(Vec<String>),
+    /// L'IDE demande de montrer ce fichier ou ce dossier.
+    Reveal(String),
 }
 
 #[doc(hidden)]
@@ -78,6 +82,8 @@ pub fn __event(event: bindings::exports::cupride::plugin::guest::Event) -> Event
         E::Closed(id) => Event::Closed(id),
         E::Changed(id) => Event::Changed(id),
         E::FocusChanged(id) => Event::FocusChanged(id),
+        E::FilesChanged(paths) => Event::FilesChanged(paths),
+        E::Reveal(path) => Event::Reveal(path),
     }
 }
 
@@ -100,6 +106,10 @@ pub trait Plugin {
 
     /// Une ligne sélectionnable d'un panneau du plugin est choisie : sa valeur.
     fn panel_activated(_panel: PanelId, _value: &str) {}
+
+    /// Une touche déclarée par le panneau (`keys` de `[[panel]]`), avec la valeur de la ligne
+    /// choisie.
+    fn panel_key(_panel: PanelId, _key: &str, _value: Option<&str>) {}
 
     /// Avant le déchargement.
     fn deactivate() {}
@@ -133,6 +143,10 @@ macro_rules! plugin {
                 <$plugin as $crate::Plugin>::panel_activated(panel, &value)
             }
 
+            fn panel_key(panel: u64, key: String, value: Option<String>) {
+                <$plugin as $crate::Plugin>::panel_key(panel, &key, value.as_deref())
+            }
+
             fn deactivate() {
                 <$plugin as $crate::Plugin>::deactivate()
             }
@@ -148,7 +162,7 @@ macro_rules! plugin {
         #[doc(hidden)]
         pub fn __cupride_plugin_entries() -> usize {
             use $crate::bindings::exports::cupride::plugin::guest::Guest as _;
-            let entries: [usize; 6] = [
+            let entries: [usize; 7] = [
                 __CuprideGuest::activate as fn(String) -> Result<(), String> as usize,
                 __CuprideGuest::run_command
                     as fn(String, Vec<String>) -> Result<Option<String>, String>
@@ -158,6 +172,7 @@ macro_rules! plugin {
                     as usize,
                 __CuprideGuest::panel_opened as fn(u64, String) as usize,
                 __CuprideGuest::panel_activated as fn(u64, String) as usize,
+                __CuprideGuest::panel_key as fn(u64, String, Option<String>) as usize,
                 __CuprideGuest::deactivate as fn() as usize,
             ];
             entries.len()
@@ -363,6 +378,16 @@ pub fn set_panel(panel: PanelId, lines: Vec<Line>) -> Result<(), Error> {
     panels::set_content(panel, &lines)
 }
 
+/// Choisit la ligne de valeur `value` d'un panneau du plugin et la montre.
+pub fn select_line(panel: PanelId, value: &str) -> Result<(), Error> {
+    panels::select(panel, value)
+}
+
+/// Valeur d'une option de la configuration de l'IDE, en texte TOML (`"dim"`, `true`, `4`).
+pub fn config(section: &str, key: &str) -> Option<String> {
+    bindings::cupride::plugin::config::get(section, key)
+}
+
 /// Change le titre d'un panneau du plugin.
 pub fn set_panel_title(panel: PanelId, title: &str) -> Result<(), Error> {
     panels::set_title(panel, title)
@@ -401,8 +426,19 @@ pub mod files {
         wit_files::write(path, contents)
     }
 
-    /// Entrées d'un dossier.
+    /// Entrées d'un dossier : dossiers d'abord, puis par nom ; `ignored` pour les entrées
+    /// exclues par `.gitignore`.
     pub fn list(path: &str) -> Result<Vec<Entry>, Error> {
         wit_files::list_dir(path)
+    }
+
+    /// Dossier du projet ouvert.
+    pub fn project() -> Option<String> {
+        wit_files::project()
+    }
+
+    /// Surveille ces dossiers ; leurs changements arrivent en [`crate::Event::FilesChanged`].
+    pub fn watch(directories: &[String]) -> Result<(), Error> {
+        wit_files::watch(directories)
     }
 }

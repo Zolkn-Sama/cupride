@@ -14,7 +14,7 @@ use crate::permissions::{Effective, Permission};
 
 use crate::bindings::cupride::plugin::types::{Error, Level, Position, Range};
 use crate::bindings::cupride::plugin::{
-    clipboard, commands, documents, files, log, panels, types, ui,
+    clipboard, commands, config, documents, files, log, panels, types, ui,
 };
 
 /// Document vu par les plugins.
@@ -124,6 +124,15 @@ pub enum Effect {
         /// Lignes.
         lines: Vec<PanelLine>,
     },
+    /// Ligne à choisir dans un panneau du plugin.
+    PanelSelect {
+        /// Plugin.
+        plugin: String,
+        /// Panneau.
+        panel: u64,
+        /// Valeur de la ligne.
+        value: String,
+    },
     /// Nouveau titre d'un panneau du plugin.
     PanelTitle {
         /// Plugin.
@@ -189,6 +198,10 @@ pub(crate) struct HostState {
     pub(crate) clipboard: Option<SharedClipboard>,
     /// Panneaux du plugin ouverts dans l'IDE : seuls ceux-là peuvent être remplis.
     pub(crate) panels: std::collections::BTreeSet<u64>,
+    /// Configuration de l'IDE : `section.option` → valeur TOML.
+    pub(crate) config: Arc<std::collections::BTreeMap<String, String>>,
+    /// Dossiers surveillés pour le plugin (`files.watch`).
+    pub(crate) watches: Vec<PathBuf>,
 }
 
 /// Limite la mémoire d'un plugin et compte celle qu'il utilise.
@@ -541,6 +554,18 @@ impl panels::Host for HostState {
         Ok(())
     }
 
+    fn select(&mut self, panel: u64, value: String) -> Result<(), Error> {
+        if !self.panels.contains(&panel) {
+            return Err(Error::NotFound(format!("panneau {panel}")));
+        }
+        self.effects.push(Effect::PanelSelect {
+            plugin: self.plugin.clone(),
+            panel,
+            value,
+        });
+        Ok(())
+    }
+
     fn set_title(&mut self, panel: u64, title: String) -> Result<(), Error> {
         if !self.panels.contains(&panel) {
             return Err(Error::NotFound(format!("panneau {panel}")));
@@ -597,16 +622,52 @@ impl files::Host for HostState {
 
     fn list_dir(&mut self, path: String) -> Result<Vec<files::Entry>, Error> {
         let path = self.file(&path, false)?;
+        // Entrées que les règles d'exclusion (.gitignore, .ignore, exclusions de Git, dossiers
+        // parents compris) laissent : les autres sont « ignorées ».
+        let kept: std::collections::BTreeSet<PathBuf> = ignore::WalkBuilder::new(&path)
+            .max_depth(Some(1))
+            .hidden(false)
+            .require_git(false)
+            .build()
+            .filter_map(Result::ok)
+            .map(|e| e.into_path())
+            .collect();
         let mut entries: Vec<files::Entry> = std::fs::read_dir(&path)
             .map_err(|e| Error::Failed(e.to_string()))?
             .filter_map(Result::ok)
             .map(|entry| files::Entry {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 directory: entry.file_type().is_ok_and(|t| t.is_dir()),
+                ignored: !kept.contains(&entry.path()),
             })
             .collect();
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        entries.sort_by(|a, b| {
+            b.directory
+                .cmp(&a.directory)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         Ok(entries)
+    }
+
+    fn project(&mut self) -> Option<String> {
+        self.project
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+
+    fn watch(&mut self, directories: Vec<String>) -> Result<(), Error> {
+        let mut watches = Vec::with_capacity(directories.len());
+        for directory in directories.iter().take(4096) {
+            watches.push(self.file(directory, false)?);
+        }
+        self.watches = watches;
+        Ok(())
+    }
+}
+
+impl config::Host for HostState {
+    fn get(&mut self, section: String, key: String) -> Option<String> {
+        self.config.get(&format!("{section}.{key}")).cloned()
     }
 }
 

@@ -996,11 +996,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cupride-plugin-fichiers"
+version = "0.1.0"
+dependencies = [
+ "cupride-plugin-sdk",
+]
+
+[[package]]
 name = "cupride-plugin-host"
 version = "0.1.0"
 dependencies = [
  "cupride-plugin-api",
  "cupride-plugin-pack",
+ "ignore",
  "serde",
  "thiserror 2.0.21",
  "toml",

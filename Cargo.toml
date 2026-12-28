@@ -15,6 +15,7 @@ members = [
     "crates/plugin-host",
     "crates/plugin-sdk",
     "examples/plugins/bonjour",
+    "plugins/fichiers",
     "tools/plugin-pack",
     "tools/repl",
 ]

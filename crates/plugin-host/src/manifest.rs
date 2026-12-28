@@ -56,7 +56,15 @@ impl std::str::FromStr for Trigger {
 }
 
 /// Événements auxquels un plugin s'abonne.
-pub const EVENTS: [&str; 5] = ["opened", "saved", "closed", "changed", "focus-changed"];
+pub const EVENTS: [&str; 7] = [
+    "opened",
+    "saved",
+    "closed",
+    "changed",
+    "focus-changed",
+    "files-changed",
+    "reveal",
+];
 
 /// Type de panneau déclaré.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -66,6 +74,9 @@ pub struct PanelDecl {
     pub name: String,
     /// Titre des onglets.
     pub title: String,
+    /// Touches transmises au plugin quand le panneau a le focus (`left`, `f2`, `delete`…).
+    #[serde(default)]
+    pub keys: Vec<String>,
 }
 
 #[derive(Deserialize)]

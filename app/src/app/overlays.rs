@@ -74,6 +74,7 @@ impl App {
                 } => self.run_plugin_command(&plugin, &command, &arguments),
                 UiRequest::Plugin(action) => self.plugin_action(action),
                 UiRequest::Reveal(path) => {
+                    self.reveal_in_plugins(&path);
                     for state in self.windows.values_mut() {
                         for view in state.views.views_mut() {
                             view.reveal(&path);
