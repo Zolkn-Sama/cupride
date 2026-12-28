@@ -442,8 +442,62 @@ impl App {
         self.apply_package_bindings();
     }
 
-    /// Langage d'un paquet de langage (grammaire, requêtes, serveur de langage).
+    /// Langage d'un paquet de langage : grammaire WebAssembly et requêtes, reconnaissance des
+    /// fichiers, commentaire, indentation, serveur de langage.
     fn load_package_language(&mut self, package: &cupride_pkg::Installed) {
-        tracing::info!(paquet = %package.manifest.name, "paquet de langage installé");
+        let Some(section) = &package.manifest.language else {
+            return;
+        };
+        let files = language_files(package, section);
+        let name = files.language.name.clone();
+        match cupride_core::language::install_language(&files) {
+            Ok(()) => {
+                self.editor.language_installed(&name);
+                tracing::info!(paquet = %package.manifest.name, langage = %name, "langage installé");
+            }
+            Err(error) => {
+                self.editor
+                    .notify(Level::Error, format!("{} : {error}", package.manifest.name));
+            }
+        }
+    }
+}
+
+/// Fichiers et réglages du langage d'un paquet.
+fn language_files(
+    package: &cupride_pkg::Installed,
+    section: &cupride_pkg::LanguageSection,
+) -> cupride_core::language::LanguageFiles {
+    use cupride_core::indent::IndentStyle;
+    let indent = match (&section.indent_style, section.indent_width) {
+        (Some(style), width) => Some((
+            if style == "tabs" {
+                IndentStyle::Tabs
+            } else {
+                IndentStyle::Spaces
+            },
+            width.unwrap_or(4),
+        )),
+        (None, Some(width)) => Some((IndentStyle::Spaces, width)),
+        (None, None) => None,
+    };
+    cupride_core::language::LanguageFiles {
+        language: cupride_core::language::PackageLanguage {
+            name: section.name.clone(),
+            extensions: section.extensions.clone(),
+            filenames: section.filenames.clone(),
+            comment: section.comment.clone(),
+            indent,
+            server: section
+                .lsp
+                .as_ref()
+                .map(|l| (l.command.clone(), l.args.clone(), l.install.clone())),
+        },
+        grammar: section.grammar.as_ref().map(|g| package.dir.join(g)),
+        queries: Some(
+            package
+                .dir
+                .join(section.queries.as_deref().unwrap_or("queries")),
+        ),
     }
 }

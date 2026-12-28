@@ -540,12 +540,18 @@ impl Config {
     /// de `[editor]`.
     pub fn indent_for(&self, language: Option<&str>) -> (crate::indent::IndentStyle, usize) {
         let specific = language.and_then(|l| self.languages.get(l));
+        // Réglage du paquet de langage, sous celui de l'utilisateur.
+        let packaged = language
+            .and_then(crate::language::package_language)
+            .and_then(|l| l.indent);
         (
             specific
                 .and_then(|l| l.indent_style)
+                .or(packaged.map(|p| p.0))
                 .unwrap_or(self.editor.indent_style),
             specific
                 .and_then(|l| l.indent_width)
+                .or(packaged.map(|p| p.1))
                 .unwrap_or(self.editor.indent_width),
         )
     }

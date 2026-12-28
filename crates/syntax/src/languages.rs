@@ -3,9 +3,9 @@
 //! Les grammaires sont compilées avec CuprIDE ; leurs requêtes sont préparées à la première
 //! utilisation du langage.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 
-use tree_sitter::{Language, Query};
+use tree_sitter::{Language, Parser, Query, WasmStore};
 
 #[cfg(test)]
 use crate::highlight::Highlight;
@@ -41,6 +41,16 @@ impl LanguageConfig {
     /// Grammaire Tree-sitter du langage.
     pub fn language(&self) -> &Language {
         &self.language
+    }
+
+    /// La requête de coloration a pu être préparée.
+    pub fn has_highlights(&self) -> bool {
+        self.highlights.is_some()
+    }
+
+    /// Les requêtes de repliage et de symboles ont pu être préparées.
+    pub fn has_structure(&self) -> (bool, bool) {
+        (self.folds.is_some(), self.symbols.is_some())
     }
 }
 
@@ -82,8 +92,19 @@ static BUILTINS: [Builtin; 4] = [
 ];
 
 /// Configuration du langage `name` (nom affiché, ou autre nom : `rs`, `markdown_inline`…), sans
-/// tenir compte de la casse. `None` si aucune grammaire n'est disponible.
+/// tenir compte de la casse. `None` si aucune grammaire n'est disponible. Les langages des
+/// paquets ([`register_wasm`]) remplacent les intégrés de même nom.
 pub fn config_for(name: &str) -> Option<&'static LanguageConfig> {
+    let installed = INSTALLED
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .rev()
+        .find(|(names, _)| names.iter().any(|n| n.eq_ignore_ascii_case(name)))
+        .map(|(_, config)| *config);
+    if installed.is_some() {
+        return installed;
+    }
     let builtin = BUILTINS.iter().find(|b| {
         b.name.eq_ignore_ascii_case(name) || b.aliases.iter().any(|a| a.eq_ignore_ascii_case(name))
     })?;
@@ -91,11 +112,121 @@ pub fn config_for(name: &str) -> Option<&'static LanguageConfig> {
 }
 
 /// Langages dont la grammaire est disponible, par nom affiché.
-pub fn supported() -> impl Iterator<Item = &'static str> {
-    BUILTINS
+pub fn supported() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = BUILTINS
         .iter()
         .map(|b| b.name)
         .filter(|name| !name.contains('('))
+        .collect();
+    for (_, config) in INSTALLED
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+    {
+        if !names.contains(&config.name) {
+            names.push(config.name);
+        }
+    }
+    names
+}
+
+/// Langages installés par des paquets : leurs noms (affiché et autres), et leur configuration.
+static INSTALLED: RwLock<Vec<(Vec<String>, &'static LanguageConfig)>> = RwLock::new(Vec::new());
+
+/// Moteur WebAssembly des grammaires des paquets.
+fn engine() -> &'static tree_sitter::wasmtime::Engine {
+    static ENGINE: OnceLock<tree_sitter::wasmtime::Engine> = OnceLock::new();
+    ENGINE.get_or_init(tree_sitter::wasmtime::Engine::default)
+}
+
+/// Grammaire Tree-sitter compilée en WebAssembly, et ses requêtes (paquet de langage).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WasmGrammar {
+    /// Nom affiché du langage (`Java`).
+    pub name: String,
+    /// Autres noms (blocs de code Markdown : `java`).
+    pub aliases: Vec<String>,
+    /// Module WebAssembly de la grammaire.
+    pub grammar: Vec<u8>,
+    /// Nom de la grammaire dans le module (`java`, `c_sharp`).
+    pub symbol: String,
+    /// Requête de coloration (`highlights.scm`).
+    pub highlights: String,
+    /// Langages imbriqués (`injections.scm`).
+    pub injections: Option<String>,
+    /// Zones repliables (`folds.scm`, captures `@fold`).
+    pub folds: Option<String>,
+    /// Symboles du plan (`tags.scm`, `@name` dans `@definition.<genre>`).
+    pub symbols: Option<String>,
+    /// Fonctions (`@function`), pour aller de l'une à l'autre.
+    pub functions: Option<String>,
+}
+
+/// Installe un langage depuis sa grammaire WebAssembly : il est aussitôt analysable (et
+/// remplace un langage de même nom). Une requête invalide est ignorée ; une grammaire
+/// invalide est une erreur.
+pub fn register_wasm(grammar: WasmGrammar) -> Result<&'static LanguageConfig, String> {
+    let language = {
+        static LOADER: Mutex<Option<WasmStore>> = Mutex::new(None);
+        let mut loader = LOADER.lock().unwrap_or_else(PoisonError::into_inner);
+        if loader.is_none() {
+            *loader = Some(WasmStore::new(engine()).map_err(|e| e.to_string())?);
+        }
+        let store = loader.as_mut().ok_or("moteur WebAssembly indisponible")?;
+        store
+            .load_language(&grammar.symbol, &grammar.grammar)
+            .map_err(|e| format!("grammaire de {} : {e}", grammar.name))?
+    };
+    let name: &'static str = Box::leak(grammar.name.clone().into_boxed_str());
+    let raw = |source: &Option<String>, kind: &str| {
+        source
+            .as_deref()
+            .and_then(|s| query(name, kind, &language, s))
+    };
+    let highlights = query(name, "coloration", &language, &grammar.highlights);
+    let paints = highlights.as_ref().map_or_else(Vec::new, |q| {
+        q.capture_names().iter().map(|n| Paint::of(n)).collect()
+    });
+    let config: &'static LanguageConfig = Box::leak(Box::new(LanguageConfig {
+        name,
+        highlights,
+        paints,
+        injections: raw(&grammar.injections, "injections"),
+        functions: raw(&grammar.functions, "fonctions"),
+        folds: raw(&grammar.folds, "repliage"),
+        symbols: raw(&grammar.symbols, "symboles"),
+        language,
+    }));
+    let mut names = vec![grammar.name.clone()];
+    names.extend(grammar.aliases);
+    INSTALLED
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((names, config));
+    Ok(config)
+}
+
+/// Prépare `parser` pour `language` : une grammaire WebAssembly a besoin d'un espace
+/// d'exécution, donné au parseur s'il n'en a pas. Renvoie faux si la grammaire est
+/// incompatible.
+pub fn set_language(parser: &mut Parser, language: &Language) -> bool {
+    if language.is_wasm() {
+        match parser.take_wasm_store() {
+            Some(store) => {
+                let _ = parser.set_wasm_store(store);
+            }
+            None => match WasmStore::new(engine()) {
+                Ok(store) => {
+                    let _ = parser.set_wasm_store(store);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "espace WebAssembly des grammaires indisponible");
+                    return false;
+                }
+            },
+        }
+    }
+    parser.set_language(language).is_ok()
 }
 
 impl LanguageConfig {
@@ -288,7 +419,7 @@ mod tests {
         assert_eq!(config_for("MARKDOWN").map(|c| c.name), Some("Markdown"));
         assert!(config_for("markdown_inline").is_some());
         assert!(config_for("Python").is_none());
-        assert_eq!(supported().collect::<Vec<_>>(), ["Rust", "C", "Markdown"]);
+        assert_eq!(supported(), ["Rust", "C", "Markdown"]);
     }
 
     #[test]

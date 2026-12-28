@@ -1,0 +1,19 @@
+[package]
+name = "cpp"
+version = "0.1.0"
+kind = "language"
+description = "C++ : coloration et structure (Tree-sitter), serveur clangd, débogage lldb-dap"
+authors = ["CuprIDE"]
+license = "MIT"
+keywords = ["langage", "tree-sitter"]
+
+[language]
+name = "C++"
+extensions = ["cpp", "cc", "cxx", "hpp", "hh", "hxx"]
+grammar = "tree-sitter-cpp.wasm"
+queries = "queries"
+comment = "//"
+indent_style = "spaces"
+indent_width = 4
+lsp = { command = "clangd", args = [], install = "https://clangd.llvm.org/installation" }
+dap = { command = "lldb-dap", args = [], install = "LLVM (lldb-dap)" }

@@ -450,6 +450,17 @@ impl Document {
         self.language = crate::language::detect(self.path.as_deref(), &first_line);
     }
 
+    /// Un paquet de langage vient d'être installé : le langage est redétecté, et l'analyse
+    /// refaite (avec la nouvelle grammaire) si le document est dans ce langage.
+    pub fn refresh_language(&mut self, installed: &str) {
+        let before = self.language;
+        self.detect_language();
+        if self.language != before || self.language == Some(installed) || before == Some(installed)
+        {
+            self.start_syntax();
+        }
+    }
+
     /// Langage du document, d'après son fichier ou sa ligne `#!` ; `None` pour du texte brut.
     pub fn language(&self) -> Option<&'static str> {
         self.language

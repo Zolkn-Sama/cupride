@@ -1082,6 +1082,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cupride-registry"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cupride-core",
+ "cupride-pkg",
+ "getrandom 0.4.3",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "cupride-render"
 version = "0.1.0"
 dependencies = [
@@ -4265,6 +4277,7 @@ dependencies = [
  "serde_json",
  "streaming-iterator",
  "tree-sitter-language",
+ "wasmtime-c-api-impl",
 ]
 
 [[package]]
@@ -4704,6 +4717,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasmtime-c-api-impl"
+version = "48.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abc1daba12a9d2f7315d2b6c6e072fced2bf72cbb5a80baaed27c573e2aef3fb"
+dependencies = [
+ "log",
+ "tracing",
+ "wasmtime",
+ "wasmtime-internal-c-api-macros",
+]
+
+[[package]]
 name = "wasmtime-environ"
 version = "48.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4732,6 +4757,16 @@ dependencies = [
  "wasmprinter 0.254.2",
  "wasmtime-internal-component-util",
  "wasmtime-internal-core",
+]
+
+[[package]]
+name = "wasmtime-internal-c-api-macros"
+version = "48.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8528812e16676c97fb24d123176e3c56e8bd790c1fab08e16a1b6958cf9ba792"
+dependencies = [
+ "proc-macro2",
+ "quote",
 ]
 
 [[package]]

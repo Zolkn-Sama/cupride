@@ -92,8 +92,8 @@ impl Syntax {
     /// un thread ; sans, elle est toujours faite tout de suite.
     pub fn new(config: &'static LanguageConfig, text: &Rope, waker: Option<Waker>) -> Self {
         let mut parser = Parser::new();
-        if let Err(error) = parser.set_language(&config.language) {
-            tracing::warn!(langage = config.name, %error, "grammaire incompatible");
+        if !crate::languages::set_language(&mut parser, &config.language) {
+            tracing::warn!(langage = config.name, "grammaire incompatible");
         }
         let mut syntax = Self {
             config,
@@ -212,7 +212,7 @@ impl Syntax {
             .name("cupride-syntaxe".to_owned())
             .spawn(move || {
                 let mut parser = Parser::new();
-                if parser.set_language(&language).is_err() {
+                if !crate::languages::set_language(&mut parser, &language) {
                     return;
                 }
                 let started = Instant::now();

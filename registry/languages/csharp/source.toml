@@ -1,0 +1,21 @@
+# Fichiers repris de tree-sitter-c-sharp (v0.25.1, licence MIT), épinglés par leur empreinte.
+
+[[fetch]]
+url = "https://github.com/tree-sitter/tree-sitter-c-sharp/releases/download/v0.25.1/tree-sitter-c_sharp.wasm"
+sha256 = "79138e4161c1d6dbbb7d386d251b88b4e95ff10e9cc7c2856a0421bed588b5c5"
+to = "tree-sitter-c_sharp.wasm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-c-sharp/v0.25.1/queries/highlights.scm"
+sha256 = "2cf2840969970e96143eeee46b8094758f6bdb2246ed14d2364603ae04a391cf"
+to = "queries/highlights.scm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-c-sharp/v0.25.1/queries/tags.scm"
+sha256 = "4eb01254445c5c29ef12fe2dfd7c1dcf024d33140cf529119ceabf76bb538616"
+to = "queries/tags.scm"
+
+[[fetch]]
+url = "https://raw.githubusercontent.com/tree-sitter/tree-sitter-c-sharp/v0.25.1/queries/injections.scm"
+sha256 = "00ede42688583af129093ee18af4a869c6aabf0c7db6a8e07b5150afeb5332d4"
+to = "queries/injections.scm"

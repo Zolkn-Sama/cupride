@@ -1,0 +1,19 @@
+[package]
+name = "python"
+version = "0.1.0"
+kind = "language"
+description = "Python : coloration et structure (Tree-sitter), serveur pyright, débogage debugpy"
+authors = ["CuprIDE"]
+license = "MIT"
+keywords = ["langage", "tree-sitter"]
+
+[language]
+name = "Python"
+extensions = ["py", "pyi"]
+grammar = "tree-sitter-python.wasm"
+queries = "queries"
+comment = "#"
+indent_style = "spaces"
+indent_width = 4
+lsp = { command = "pyright-langserver", args = ["--stdio"], install = "npm install -g pyright" }
+dap = { command = "python3", args = ["-m", "debugpy.adapter"], install = "python3 -m pip install debugpy" }

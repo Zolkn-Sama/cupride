@@ -166,3 +166,47 @@ Aucun ensemble de versions ne satisfait tout cela à la fois.
 Les versions installées sont écrites dans `packages.lock` (dossier des paquets) : version,
 empreinte de l'archive, et si le paquet a été demandé par l'utilisateur ou installé comme
 dépendance.
+
+## Paquets de langage
+
+Un paquet de langage regroupe la **grammaire Tree-sitter compilée en WebAssembly** (la même sur
+les trois OS), ses requêtes (`highlights.scm`, `injections.scm`, `folds.scm`, `tags.scm`), le
+serveur de langage et l'adaptateur de débogage à lancer, la syntaxe des commentaires et
+l'indentation. Installé, il colore et structure aussitôt les documents ouverts de son langage, et
+son serveur de langage est lancé ; les réglages de `[languages.<Nom>]` de l'utilisateur restent
+prioritaires.
+
+Paquets initiaux (`registry/languages/`) : `c`, `cpp`, `rust`, `java`, `csharp`, `python`,
+`go`. Leurs grammaires et requêtes sont reprises des projets Tree-sitter (licence MIT), épinglées
+par leur adresse et leur empreinte dans `source.toml` ; les requêtes de repliage sont écrites pour
+CuprIDE.
+
+| Paquet | Serveur de langage | Débogage |
+|---|---|---|
+| `c`, `cpp` | `clangd` | `lldb-dap` |
+| `rust` | `rust-analyzer` | `lldb-dap` |
+| `java` | `jdtls` | — |
+| `csharp` | `csharp-ls` | `netcoredbg` |
+| `python` | `pyright-langserver --stdio` | `debugpy` |
+| `go` | `gopls` | `dlv dap` |
+
+La coloration et la structure viennent du paquet seul ; l'autocomplétion, la navigation et les
+diagnostics viennent du serveur de langage, à installer à part (son absence est signalée avec la
+façon de l'installer).
+
+## Construire le registre
+
+L'outil `cupride-registry` construit l'index et les archives à partir des dossiers sources :
+
+```sh
+cargo run -p cupride-registry -- key > auteur.cle        # clé d'auteur, à garder secrète
+cargo run -p cupride-registry -- build --key-file auteur.cle --key-id cupride \
+    --archives https://github.com/<compte>/<registre>/releases/download/paquets \
+    --out dist registry/languages/*
+```
+
+Pour chaque paquet : les fichiers de `source.toml` sont téléchargés et vérifiés par leur
+empreinte, le paquet est validé (manifeste ; pour un langage, la grammaire se charge et ses
+requêtes se préparent), empaqueté, signé. Les versions déjà publiées sont gardées.
+`dist/index/` est le contenu du dépôt Git de l'index, `dist/archives/` les fichiers à publier à
+l'adresse `--archives`.

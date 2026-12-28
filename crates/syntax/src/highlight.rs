@@ -257,7 +257,7 @@ fn paint_layer(
         return;
     }
     for (injected, ranges) in injections(config, root, source, &range) {
-        if parser.set_language(&injected.language).is_err()
+        if !crate::languages::set_language(parser, &injected.language)
             || parser.set_included_ranges(&ranges).is_err()
         {
             continue;
