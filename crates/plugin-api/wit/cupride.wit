@@ -240,6 +240,38 @@ interface files {
     list-dir: func(path: string) -> result<list<entry>, error>;
 }
 
+/// Paquets du registre (index en cache), en lecture : pour les bibliothèques de paquets.
+/// Installer passe par la commande `pkg install` (permission `commands`).
+interface packages {
+    /// Paquet du registre, à sa dernière version.
+    record entry {
+        name: string,
+        version: string,
+        /// `plugin`, `language`, `theme` ou `keymap`.
+        kind: string,
+        description: string,
+        category: string,
+        keywords: list<string>,
+        license: string,
+        authors: list<string>,
+        /// Téléchargements, pour la popularité.
+        downloads: u64,
+        /// Date de publication de cette version (AAAA-MM-JJ).
+        published: string,
+        /// Versions publiées, la plus récente d'abord (retirées exclues).
+        versions: list<string>,
+        /// Dépendances : `nom versions`.
+        dependencies: list<string>,
+        /// Permissions demandées (plugins).
+        permissions: list<string>,
+        /// Version installée, s'il est installé.
+        installed: option<string>,
+    }
+
+    /// Paquets du registre, par nom.
+    all: func() -> list<entry>;
+}
+
 /// Configuration de l'IDE, en lecture.
 interface config {
     /// Valeur de l'option `key` de la section `[section]`, en texte TOML (`"dim"`, `true`, `4`),
@@ -314,6 +346,7 @@ world plugin {
     import ui;
     import files;
     import config;
+    import packages;
     import clipboard;
 
     export guest;

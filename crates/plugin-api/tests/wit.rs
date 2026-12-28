@@ -35,6 +35,7 @@ fn interfaces_de_l_api() {
         "ui",
         "files",
         "config",
+        "packages",
         "clipboard",
         "guest",
     ] {

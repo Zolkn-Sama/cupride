@@ -383,6 +383,14 @@ pub fn select_line(panel: PanelId, value: &str) -> Result<(), Error> {
     panels::select(panel, value)
 }
 
+/// Paquet du registre (index en cache), à sa dernière version.
+pub use bindings::cupride::plugin::packages::Entry as Package;
+
+/// Paquets du registre, par nom (pour une bibliothèque de paquets).
+pub fn packages() -> Vec<Package> {
+    bindings::cupride::plugin::packages::all()
+}
+
 /// Valeur d'une option de la configuration de l'IDE, en texte TOML (`"dim"`, `true`, `4`).
 pub fn config(section: &str, key: &str) -> Option<String> {
     bindings::cupride::plugin::config::get(section, key)

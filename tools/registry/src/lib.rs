@@ -45,6 +45,16 @@ pub struct Fetch {
     pub append: bool,
 }
 
+/// Plugin compilé depuis l'espace de travail, en WebAssembly.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CargoBuild {
+    /// Paquet Cargo du plugin.
+    pub cargo: String,
+    /// Chemin du composant dans le paquet.
+    pub to: String,
+}
+
 /// Contenu de `source.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +62,40 @@ pub struct Sources {
     /// Fichiers repris en amont.
     #[serde(default)]
     pub fetch: Vec<Fetch>,
+    /// Plugin à compiler.
+    #[serde(default)]
+    pub build: Option<CargoBuild>,
+}
+
+/// Compile le plugin `build` (cible `wasm32-unknown-unknown`, dossier de compilation
+/// `target`) et en fait le composant.
+fn compile_plugin(build: &CargoBuild, target: &Path) -> anyhow::Result<Vec<u8>> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let output = std::process::Command::new(cargo)
+        .args([
+            "build",
+            "--quiet",
+            "--release",
+            "--target",
+            "wasm32-unknown-unknown",
+            "-p",
+            &build.cargo,
+            "--target-dir",
+        ])
+        .arg(target)
+        .output()
+        .context("cargo lancé")?;
+    ensure!(
+        output.status.success(),
+        "compilation de {} : {}",
+        build.cargo,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let module = target
+        .join("wasm32-unknown-unknown/release")
+        .join(format!("{}.wasm", build.cargo.replace('-', "_")));
+    let module = std::fs::read(&module).with_context(|| format!("{}", module.display()))?;
+    cupride_plugin_pack::pack(&module)
 }
 
 fn safe(path: &str) -> bool {
@@ -115,6 +159,14 @@ pub fn assemble(source: &Path, work: &Path) -> anyhow::Result<PackageManifest> {
         content.extend_from_slice(&bytes);
         std::fs::write(&target, content)?;
     }
+    if let Some(build) = &sources.build {
+        ensure!(safe(&build.to), "{} : chemin hors du paquet", build.to);
+        let target = work
+            .parent()
+            .map_or_else(|| work.join(".cible"), |p| p.join(".cible"));
+        let component = compile_plugin(build, &target)?;
+        std::fs::write(work.join(&build.to), component)?;
+    }
     let text = std::fs::read_to_string(work.join(MANIFEST_FILE))
         .with_context(|| format!("{MANIFEST_FILE} absent de {}", source.display()))?;
     PackageManifest::parse(&text).map_err(|e| anyhow::anyhow!("{} : {e}", source.display()))
@@ -138,6 +190,20 @@ pub fn validate(manifest: &PackageManifest, work: &Path) -> anyhow::Result<Vec<S
             "fichier des raccourcis absent : {}",
             section.file
         );
+    }
+    if let Some(plugin) = manifest.plugin_toml() {
+        // Le plugin se charge et s'active dans un vrai hôte.
+        let parsed = cupride_plugin_host::Manifest::parse(&plugin, work)
+            .map_err(|e| anyhow::anyhow!("{} : [plugin] : {e}", manifest.name))?;
+        let component = std::fs::read(&parsed.component)
+            .with_context(|| format!("composant absent : {}", parsed.component.display()))?;
+        let mut host = cupride_plugin_host::PluginHost::new(cupride_plugin_host::Limits::default());
+        host.load_bytes(parsed, &component)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        if let Some(cupride_plugin_host::PluginState::Disabled(reason)) = host.state(&manifest.name)
+        {
+            bail!("{} : le plugin ne s'active pas : {reason}", manifest.name);
+        }
     }
     if let Some(language) = &manifest.language {
         let files = cupride_core::language::LanguageFiles {

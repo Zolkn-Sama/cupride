@@ -145,6 +145,7 @@ pub struct PluginHost {
     vars: PathVars,
     clipboard: Option<SharedClipboard>,
     config: Arc<BTreeMap<String, String>>,
+    packages: Arc<Vec<crate::state::PackageInfo>>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -217,6 +218,7 @@ impl PluginHost {
             vars: PathVars::default(),
             clipboard: None,
             config: Arc::new(BTreeMap::new()),
+            packages: Arc::new(Vec::new()),
         }
     }
 
@@ -470,6 +472,7 @@ impl PluginHost {
                 panels: std::collections::BTreeSet::new(),
                 config: Arc::clone(&self.config),
                 watches: Vec::new(),
+                packages: Arc::clone(&self.packages),
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -636,6 +639,16 @@ impl PluginHost {
         for plugin in self.plugins.values_mut() {
             if let Some((store, _)) = &mut plugin.instance {
                 store.data_mut().config = Arc::clone(&self.config);
+            }
+        }
+    }
+
+    /// Paquets du registre que voient les plugins (`packages.all`).
+    pub fn set_packages(&mut self, packages: Vec<crate::state::PackageInfo>) {
+        self.packages = Arc::new(packages);
+        for plugin in self.plugins.values_mut() {
+            if let Some((store, _)) = &mut plugin.instance {
+                store.data_mut().packages = Arc::clone(&self.packages);
             }
         }
     }

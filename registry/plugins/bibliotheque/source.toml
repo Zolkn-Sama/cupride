@@ -1,0 +1,4 @@
+# Plugin compilé depuis ce dépôt (plugins/bibliotheque), en WebAssembly.
+[build]
+cargo = "cupride-plugin-bibliotheque"
+to = "plugin.wasm"

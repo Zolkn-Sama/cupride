@@ -344,6 +344,51 @@ impl App {
         }
     }
 
+    /// Catalogue du registre (index en cache) et versions installées, pour les bibliothèques
+    /// de paquets (`packages.all`).
+    pub(super) fn refresh_catalog(&mut self) {
+        let Some(manager) = self.package_manager() else {
+            return;
+        };
+        let index = manager.cached_index().unwrap_or_default();
+        let installed: BTreeMap<String, String> = manager
+            .store()
+            .installed()
+            .into_iter()
+            .map(|i| (i.manifest.name, i.manifest.version.to_string()))
+            .collect();
+        let catalog = index
+            .packages()
+            .filter_map(|(name, entry)| {
+                let latest = entry.latest()?;
+                let mut versions: Vec<&cupride_pkg::Release> =
+                    entry.releases.iter().filter(|r| !r.yanked).collect();
+                versions.sort_by(|a, b| b.version.cmp(&a.version));
+                Some(cupride_plugin_host::PackageInfo {
+                    name: name.to_owned(),
+                    version: latest.version.to_string(),
+                    kind: latest.kind.as_str().to_owned(),
+                    description: latest.description.clone(),
+                    category: latest.category.clone(),
+                    keywords: latest.keywords.clone(),
+                    license: latest.license.clone(),
+                    authors: latest.authors.clone(),
+                    downloads: entry.releases.iter().map(|r| r.downloads).sum(),
+                    published: latest.published.clone(),
+                    versions: versions.iter().map(|r| r.version.to_string()).collect(),
+                    dependencies: latest
+                        .dependencies
+                        .iter()
+                        .map(|(n, r)| format!("{n} {r}"))
+                        .collect(),
+                    permissions: latest.permissions.clone(),
+                    installed: installed.get(name).cloned(),
+                })
+            })
+            .collect();
+        self.plugins.host.set_packages(catalog);
+    }
+
     /// Résultats des opérations sur les paquets.
     pub(super) fn packages_done(&mut self) {
         let outcomes: Vec<Outcome> = self.packages.rx.try_iter().collect();
@@ -358,6 +403,8 @@ impl App {
                 self.load_installed_packages(&outcome.granted);
             }
         }
+        // L'index ou les paquets installés ont pu changer.
+        self.refresh_catalog();
         self.request_redraw();
     }
 
@@ -436,6 +483,7 @@ impl App {
                 .insert(m.name.clone(), (m.kind, m.version.clone()));
         }
         self.packages.keymaps = keymaps;
+        self.refresh_catalog();
         for name in granted {
             self.plugin_action(cupride_core::PluginAction::Grant(name.clone()));
         }

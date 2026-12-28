@@ -14,7 +14,7 @@ use crate::permissions::{Effective, Permission};
 
 use crate::bindings::cupride::plugin::types::{Error, Level, Position, Range};
 use crate::bindings::cupride::plugin::{
-    clipboard, commands, config, documents, files, log, panels, types, ui,
+    clipboard, commands, config, documents, files, log, packages, panels, types, ui,
 };
 
 /// Document vu par les plugins.
@@ -202,6 +202,8 @@ pub(crate) struct HostState {
     pub(crate) config: Arc<std::collections::BTreeMap<String, String>>,
     /// Dossiers surveillés pour le plugin (`files.watch`).
     pub(crate) watches: Vec<PathBuf>,
+    /// Paquets du registre.
+    pub(crate) packages: Arc<Vec<PackageInfo>>,
 }
 
 /// Limite la mémoire d'un plugin et compte celle qu'il utilise.
@@ -662,6 +664,63 @@ impl files::Host for HostState {
         }
         self.watches = watches;
         Ok(())
+    }
+}
+
+/// Paquet du registre, tel que les plugins le voient.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PackageInfo {
+    /// Nom.
+    pub name: String,
+    /// Dernière version.
+    pub version: String,
+    /// Type.
+    pub kind: String,
+    /// Description.
+    pub description: String,
+    /// Catégorie.
+    pub category: String,
+    /// Mots-clés.
+    pub keywords: Vec<String>,
+    /// Licence.
+    pub license: String,
+    /// Auteurs.
+    pub authors: Vec<String>,
+    /// Téléchargements.
+    pub downloads: u64,
+    /// Date de publication.
+    pub published: String,
+    /// Versions publiées, la plus récente d'abord.
+    pub versions: Vec<String>,
+    /// Dépendances.
+    pub dependencies: Vec<String>,
+    /// Permissions demandées.
+    pub permissions: Vec<String>,
+    /// Version installée.
+    pub installed: Option<String>,
+}
+
+impl packages::Host for HostState {
+    fn all(&mut self) -> Vec<packages::Entry> {
+        self.packages
+            .iter()
+            .map(|p| packages::Entry {
+                name: p.name.clone(),
+                version: p.version.clone(),
+                kind: p.kind.clone(),
+                description: p.description.clone(),
+                category: p.category.clone(),
+                keywords: p.keywords.clone(),
+                license: p.license.clone(),
+                authors: p.authors.clone(),
+                downloads: p.downloads,
+                published: p.published.clone(),
+                versions: p.versions.clone(),
+                dependencies: p.dependencies.clone(),
+                permissions: p.permissions.clone(),
+                installed: p.installed.clone(),
+            })
+            .collect()
     }
 }
 

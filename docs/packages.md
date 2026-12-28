@@ -210,3 +210,23 @@ empreinte, le paquet est validé (manifeste ; pour un langage, la grammaire se c
 requêtes se préparent), empaqueté, signé. Les versions déjà publiées sont gardées.
 `dist/index/` est le contenu du dépôt Git de l'index, `dist/archives/` les fichiers à publier à
 l'adresse `--archives`.
+
+## Bibliothèque
+
+La bibliothèque des paquets est elle-même un paquet, le plugin `bibliotheque`
+([`plugins/bibliotheque`](../plugins/bibliotheque), source du paquet dans
+`registry/plugins/bibliotheque`) :
+
+```
+pkg install bibliotheque --yes      # permission : exécuter des commandes de l'IDE
+bibliotheque ouvrir                 # ou panel open bibliotheque.parcourir
+bibliotheque chercher thème sombre
+```
+
+Son panneau montre les nouveautés, les paquets populaires (téléchargements) et les catégories ;
+une catégorie ou une recherche donnent la liste des paquets, Entrée ou un double clic leur fiche
+(description, type, licence, auteurs, versions, dépendances, permissions, version installée).
+« Installer » installe le paquet en accordant les permissions affichées ; un paquet installé se
+met à jour ou se désinstalle de la même façon. ← ou Retour arrière revient à la vue précédente.
+Elle lit l'index en cache par l'interface `packages` de l'API des plugins, et installe par la
+commande `pkg install`.
