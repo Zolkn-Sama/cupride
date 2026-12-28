@@ -138,6 +138,9 @@ macro_rules! plugin {
             }
         }
 
+        // Exports au format du Component Model : seulement en WebAssembly (en natif, pour les
+        // tests et l'analyse, ces noms ne sont pas valides pour l'éditeur de liens).
+        #[cfg(target_arch = "wasm32")]
         $crate::bindings::__export_guest!(__CuprideGuest with_types_in $crate::bindings);
     };
 }
