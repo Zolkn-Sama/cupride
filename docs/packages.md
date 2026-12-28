@@ -146,3 +146,23 @@ interrompue ne laisse jamais de paquet à moitié installé.
     ├── 0.3.0/          package.toml et ses fichiers
     └── current         « 0.3.0 »
 ```
+
+## Dépendances
+
+Les dépendances sont résolues avec l'algorithme PubGrub (`pubgrub`) : pour les paquets demandés
+et tout ce dont ils dépendent, les versions **les plus récentes compatibles entre elles**, parmi
+celles de l'index (jamais une version retirée). Les paquets déjà installés et qui ne sont pas mis
+à jour gardent leur version. Un conflit est expliqué fait par fait :
+
+```
+dépendances incompatibles :
+- « java » 2.0.0 dépend de « jvm » ^2
+- « kotlin » 1.0.0 dépend de « jvm » ^1
+- la demande demande « java » *
+- la demande demande « kotlin » *
+Aucun ensemble de versions ne satisfait tout cela à la fois.
+```
+
+Les versions installées sont écrites dans `packages.lock` (dossier des paquets) : version,
+empreinte de l'archive, et si le paquet a été demandé par l'utilisateur ou installé comme
+dépendance.

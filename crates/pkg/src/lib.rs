@@ -10,6 +10,7 @@ mod http;
 mod install;
 mod manifest;
 mod registry;
+mod resolve;
 
 pub use http::{HttpIndex, download, source};
 pub use install::{
@@ -23,3 +24,4 @@ pub use registry::{
     CONFIG_FILE, Entry, Fetch, Index, KEYS_FILE, LocalIndex, PACKAGES_DIR, RegistryConfig,
     RegistryError, Release, SNAPSHOT_FILE, UpdateReport, sha256_hex, write_index,
 };
+pub use resolve::{LOCK_FILE, Lock, Locked, Resolution, ResolveError, resolve};
