@@ -259,6 +259,24 @@ impl PanelView for EditorView {
                 })
                 .unwrap_or_default();
             self.set_breakpoints(breakpoints);
+            // Ligne où le programme est arrêté : celle du cadre choisi, plus discrète pour un
+            // appelant.
+            let execution = debugger
+                .execution_point()
+                .filter(|(path, _, _)| document.path() == Some(*path))
+                .map(|(_, line, top)| {
+                    let base = if top { cx.theme.warning } else { cx.theme.info };
+                    (
+                        line,
+                        cupride_render::Color::rgba(
+                            base.r,
+                            base.g,
+                            base.b,
+                            if top { 70 } else { 45 },
+                        ),
+                    )
+                });
+            self.set_execution_line(execution);
             EditorView::prepare(self, text, document);
         }
     }

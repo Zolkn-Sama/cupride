@@ -81,8 +81,25 @@ pub struct Debugger {
     last: Option<DebugConfig>,
     console: Vec<ConsoleLine>,
     breakpoints: Breakpoints,
+    /// Relancer la dernière configuration dès la fin de la session en cours.
+    restart: bool,
     /// Change à chaque modification visible (pour redessiner les panneaux).
     generation: u64,
+}
+
+/// Commande d'exécution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// Continuer jusqu'au prochain arrêt.
+    Continue,
+    /// Mettre en pause.
+    Pause,
+    /// Ligne suivante, sans entrer dans les appels.
+    StepOver,
+    /// Entrer dans l'appel.
+    StepIn,
+    /// Sortir de la fonction.
+    StepOut,
 }
 
 impl std::fmt::Debug for Debugger {
@@ -103,6 +120,7 @@ impl Default for Debugger {
             last: None,
             console: Vec::new(),
             breakpoints: Breakpoints::default(),
+            restart: false,
             generation: 0,
         }
     }
@@ -134,6 +152,20 @@ impl Debugger {
         self.session
             .as_ref()
             .is_some_and(|s| s.state() != State::Terminated)
+    }
+
+    /// Point d'exécution à montrer : fichier, ligne (à partir de 0) du cadre choisi, et s'il
+    /// est en haut de la pile (sinon : un appelant).
+    pub fn execution_point(&self) -> Option<(&Path, usize, bool)> {
+        let session = self.session.as_ref()?;
+        let frame = session.frame()?;
+        let path = frame.path.as_deref()?;
+        let top = session
+            .frames()
+            .iter()
+            .find(|f| f.path.is_some() && f.line > 0)
+            .is_some_and(|f| f.id == frame.id);
+        Some((path, frame.line.checked_sub(1)?, top))
     }
 
     /// Points d'arrêt.
@@ -434,6 +466,91 @@ impl Editor {
         Ok(())
     }
 
+    /// Commande d'exécution `control`. Erreur sans session, ou si le programme n'est pas dans
+    /// le bon état (pas arrêté pour avancer, pas en marche pour la pause).
+    pub fn debug_control(&mut self, control: Control) -> Result<(), String> {
+        let session = self
+            .debug
+            .session
+            .as_mut()
+            .filter(|s| s.state() != State::Terminated)
+            .ok_or_else(|| "aucune session de débogage".to_owned())?;
+        let done = match control {
+            Control::Continue => session.resume(),
+            Control::Pause => session.pause(),
+            Control::StepOver => session.step_over(),
+            Control::StepIn => session.step_in(),
+            Control::StepOut => session.step_out(),
+        };
+        if !done {
+            return Err(match control {
+                Control::Pause => "le programme n'est pas en marche".to_owned(),
+                _ => "le programme n'est pas arrêté".to_owned(),
+            });
+        }
+        self.debug.touch();
+        Ok(())
+    }
+
+    /// Relance la session : par l'adaptateur s'il sait le faire, sinon en la terminant puis en
+    /// relançant sa configuration. Sans session : relance la dernière configuration.
+    pub fn debug_restart(&mut self) -> Result<(), String> {
+        let last = self
+            .debug
+            .last
+            .clone()
+            .ok_or_else(|| "aucune session lancée : debug start".to_owned())?;
+        let active = self
+            .debug
+            .session
+            .as_mut()
+            .filter(|s| s.state() != State::Terminated);
+        match active {
+            Some(session) => {
+                if session.restart() {
+                    self.debug
+                        .print(ConsoleKind::Info, &format!("↻ {}", last.name));
+                } else {
+                    session.disconnect();
+                    self.debug.restart = true;
+                }
+            }
+            None => self.debug_start(&last)?,
+        }
+        self.debug.touch();
+        Ok(())
+    }
+
+    /// Choisit le cadre `id` de la pile : ses variables sont demandées, et sa ligne montrée.
+    pub fn debug_select_frame(&mut self, id: i64) {
+        if let Some(session) = self.debug.session.as_mut() {
+            session.select_frame(id);
+        }
+        self.reveal_execution_point();
+        self.debug.touch();
+    }
+
+    /// Ouvre le fichier du cadre choisi et y place le curseur.
+    fn reveal_execution_point(&mut self) {
+        let Some(session) = self.debug.session.as_ref() else {
+            return;
+        };
+        let Some(frame) = session.frame() else {
+            return;
+        };
+        let (Some(path), line, column) = (frame.path.clone(), frame.line, frame.column) else {
+            return;
+        };
+        if line == 0 || !path.exists() {
+            return;
+        }
+        let Ok(id) = self.load(&path) else {
+            return;
+        };
+        self.show_document(id);
+        let _ = self.goto(line, column);
+    }
+
     /// Termine la session en cours. Erreur s'il n'y en a pas.
     pub fn debug_stop(&mut self) -> Result<(), String> {
         let session = self
@@ -485,15 +602,58 @@ impl Editor {
                     &format!("■ programme terminé (code {code})"),
                 );
             }
+            SessionEvent::Stopped => {
+                let Some(session) = self.debug.session.as_ref() else {
+                    return;
+                };
+                let stop = session.stop().cloned();
+                let place = session.frame().map(|f| {
+                    let file = f
+                        .path
+                        .as_deref()
+                        .and_then(Path::file_name)
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .or_else(|| f.source.clone())
+                        .unwrap_or_default();
+                    format!("{file}:{} ({})", f.line, f.name)
+                });
+                if let Some(stop) = stop {
+                    let detail = stop
+                        .text
+                        .clone()
+                        .or(stop.description.clone())
+                        .map(|d| format!(" : {d}"))
+                        .unwrap_or_default();
+                    self.debug.print(
+                        ConsoleKind::Info,
+                        &format!(
+                            "⏸ arrêt ({}{detail}){}",
+                            stop.reason,
+                            place.map(|p| format!(" — {p}")).unwrap_or_default()
+                        ),
+                    );
+                    if stop.reason == "exception" {
+                        self.notify(Level::Warning, format!("débogage : exception{detail}"));
+                    }
+                }
+                self.reveal_execution_point();
+            }
             SessionEvent::Terminated { reason } => match reason {
                 Some(reason) => {
                     self.debug.print(ConsoleKind::Error, &reason);
                     self.notify(Level::Warning, format!("débogage : {reason}"));
                 }
-                None => self.debug.print(ConsoleKind::Info, "■ session terminée"),
+                None => {
+                    self.debug.print(ConsoleKind::Info, "■ session terminée");
+                    if std::mem::take(&mut self.debug.restart)
+                        && let Some(last) = self.debug.last.clone()
+                        && let Err(error) = self.debug_start(&last)
+                    {
+                        self.notify(Level::Error, format!("débogage : {error}"));
+                    }
+                }
             },
             SessionEvent::Ready
-            | SessionEvent::Stopped
             | SessionEvent::Continued
             | SessionEvent::Breakpoints
             | SessionEvent::Variables
@@ -599,6 +759,85 @@ mod tests {
         assert_eq!(launch.1["program"], "/src/a.out");
         assert!(editor.debug_stop().is_err());
         assert_eq!(editor.debugger().last_config().unwrap().name, "essai");
+    }
+
+    #[test]
+    fn arret_pas_a_pas_et_relance() {
+        use cupride_text::TextBuffer;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("main.c");
+        std::fs::write(&program, "l1\nl2\nl3\nl4\nl5\n").unwrap();
+        let program = program.canonicalize().unwrap();
+        let mut editor = Editor::new();
+        let received = fake(&mut editor, program.clone());
+        assert!(editor.debug_restart().is_err(), "rien à relancer");
+        editor.toggle_breakpoint(&program, 2);
+        editor.debug_start(&config("/a.out")).unwrap();
+        assert!(
+            editor.debug_control(Control::StepOver).is_err(),
+            "pas encore arrêté"
+        );
+        wait_until(&mut editor, |e| e.debugger().execution_point().is_some());
+        // Arrêt : le fichier est ouvert, le curseur à la ligne de l'arrêt.
+        let (path, line, top) = editor.debugger().execution_point().unwrap();
+        assert_eq!((path, line, top), (program.as_path(), 2, true));
+        let cursor_line = |e: &Editor| {
+            let document = e.active_document().unwrap();
+            document
+                .buffer()
+                .byte_to_line(document.selections().primary().head)
+                .unwrap()
+        };
+        assert_eq!(
+            editor.active_document().unwrap().path(),
+            Some(program.as_path())
+        );
+        assert_eq!(cursor_line(&editor), 2);
+        assert!(
+            editor
+                .debugger()
+                .console()
+                .iter()
+                .any(|l| l.text.starts_with("⏸ arrêt (breakpoint) — main.c:3"))
+        );
+        assert!(editor.debug_control(Control::Pause).is_err(), "déjà arrêté");
+
+        // Ligne suivante.
+        editor.debug_control(Control::StepOver).unwrap();
+        assert!(editor.debugger().execution_point().is_none(), "en marche");
+        wait_until(&mut editor, |e| e.debugger().execution_point().is_some());
+        assert_eq!(editor.debugger().execution_point().unwrap().1, 3);
+        assert_eq!(cursor_line(&editor), 3);
+        // Cadre appelant : montré, pas en haut de la pile.
+        editor.debug_select_frame(2);
+        let point = editor.debugger().execution_point().unwrap();
+        assert_eq!((point.1, point.2), (0, false));
+
+        // Continuer : fin ; puis relance de la même configuration.
+        editor.debug_control(Control::Continue).unwrap();
+        wait_until(&mut editor, |e| !e.debugger().is_active());
+        editor.debug_restart().unwrap();
+        wait_until(&mut editor, |e| e.debugger().execution_point().is_some());
+        // Relance pendant la session (l'adaptateur ne sait pas relancer) : arrêt puis relance.
+        editor.debug_restart().unwrap();
+        wait_until(&mut editor, |e| {
+            e.debugger()
+                .console()
+                .iter()
+                .filter(|l| l.text.starts_with("▶"))
+                .count()
+                == 3
+        });
+        // La nouvelle session s'arrête au même point d'arrêt.
+        wait_until(&mut editor, |e| e.debugger().execution_point().is_some());
+        let received = received.lock().unwrap().clone().unwrap();
+        assert_eq!(fake_commands(&received)[..2], ["initialize", "launch"]);
+        editor.debug_stop().unwrap();
+        wait_until(&mut editor, |e| !e.debugger().is_active());
+    }
+
+    fn fake_commands(received: &cupride_dap::fake::Received) -> Vec<String> {
+        cupride_dap::fake::commands(received)
     }
 
     #[test]

@@ -132,3 +132,59 @@ fn points_d_arret_conditionnel_et_de_journalisation() {
     editor.debug_stop().expect("arrêt");
     wait(&mut editor, |e| !e.debugger().is_active());
 }
+
+#[test]
+#[ignore = "lldb-dap et cc requis"]
+fn pas_a_pas() {
+    use cupride_core::debug::Control;
+    let dir = tempfile::tempdir().expect("dossier");
+    let (source, binary) = compile(dir.path());
+    let mut editor = Editor::new();
+    // Ligne 9 : `int x = carre(7);`. Sur le chemin tel que le compilateur l'a noté (lldb ne
+    // résout pas les liens : /var et /private/var sous macOS).
+    editor.toggle_breakpoint(&source, 8);
+    let source = source.canonicalize().expect("chemin");
+    editor
+        .debug_start(&DebugConfig {
+            name: "démo".to_owned(),
+            adapter: Some(adapter()),
+            program: Some(binary.to_string_lossy().into_owned()),
+            ..DebugConfig::default()
+        })
+        .expect("lancé");
+    let at = |editor: &mut Editor, function: &str, line: usize| {
+        wait(editor, |e| {
+            e.debugger()
+                .session()
+                .and_then(|s| s.frame())
+                .is_some_and(|f| f.name.contains(function) && f.line == line)
+        });
+        let (path, current, top) = editor.debugger().execution_point().expect("point");
+        assert_eq!((path, current + 1, top), (source.as_path(), line, true));
+        assert_eq!(
+            editor.active_document().and_then(|d| d.path()),
+            Some(source.as_path())
+        );
+    };
+    at(&mut editor, "main", 9);
+    editor.debug_control(Control::StepIn).expect("entrer");
+    at(&mut editor, "carre", 4);
+    editor.debug_control(Control::StepOut).expect("sortir");
+    wait(&mut editor, |e| {
+        e.debugger()
+            .session()
+            .and_then(|s| s.frame())
+            .is_some_and(|f| f.name.contains("main"))
+    });
+    editor.debug_control(Control::StepOver).expect("suivante");
+    at(&mut editor, "main", 10);
+    editor.debug_control(Control::Continue).expect("continuer");
+    wait(&mut editor, |e| !e.debugger().is_active());
+    assert!(
+        editor
+            .debugger()
+            .console()
+            .iter()
+            .any(|l| l.text == "■ programme terminé (code 3)")
+    );
+}

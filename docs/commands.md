@@ -761,7 +761,13 @@ du projet sont dans `.cupride/debug.toml` ; voir [le débogage](debug.md).
 |---|---|
 | `debug start [nom]` | Lance la configuration `nom` du projet (la première sans nom). |
 | `debug attach <pid> [--adapter <programme>]` | Se rattache au processus `pid`, avec l'adaptateur du langage du fichier actif ou celui indiqué. |
-| `debug stop` | Termine la session : le programme lancé est arrêté ; celui auquel on s'est rattaché continue. |
+| `debug stop` (`Maj+F5`) | Termine la session : le programme lancé est arrêté ; celui auquel on s'est rattaché continue. |
+| `debug continue` (`F5`) | Continue jusqu'au prochain arrêt ; sans session, lance la première configuration. |
+| `debug pause` (`F6`) | Met le programme en pause. |
+| `debug next` (`F10`) | Ligne suivante, sans entrer dans les appels. |
+| `debug step-in` (`F11`) | Entre dans l'appel de la ligne. |
+| `debug step-out` (`Maj+F11`) | Sort de la fonction en cours. |
+| `debug restart` (`Mod+Maj+F5`) | Relance la session : par l'adaptateur s'il sait le faire, sinon arrêt puis relance de la configuration ; sans session, relance la dernière. |
 | `debug list` | Configurations du projet. |
 | `debug init` | Crée `.cupride/debug.toml` (modèle commenté) s'il n'existe pas, et l'ouvre. |
 

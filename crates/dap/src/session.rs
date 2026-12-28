@@ -714,7 +714,11 @@ impl Session {
                                 Frame {
                                     id: int(f, "id").unwrap_or_default(),
                                     name: text(f, "name").unwrap_or_default(),
-                                    path: text(&source, "path").map(PathBuf::from),
+                                    // Chemin réel (liens résolus), comme celui des documents ouverts.
+                                    path: text(&source, "path").map(|p| {
+                                        std::fs::canonicalize(&p)
+                                            .unwrap_or_else(|_| PathBuf::from(p))
+                                    }),
                                     source: text(&source, "name"),
                                     line: int(f, "line")
                                         .and_then(|l| usize::try_from(l).ok())
