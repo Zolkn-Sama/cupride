@@ -768,6 +768,12 @@ du projet sont dans `.cupride/debug.toml` ; voir [le débogage](debug.md).
 | `debug step-in` (`F11`) | Entre dans l'appel de la ligne. |
 | `debug step-out` (`Maj+F11`) | Sort de la fonction en cours. |
 | `debug restart` (`Mod+Maj+F5`) | Relance la session : par l'adaptateur s'il sait le faire, sinon arrêt puis relance de la configuration ; sans session, relance la dernière. |
+| `debug eval <expression…>` | Évalue l'expression dans le cadre choisi ; le résultat va à la console de débogage. |
+| `debug watch <expression…>` | Surveille l'expression : réévaluée à chaque arrêt (panneau Surveillance). |
+| `debug unwatch <n>` | Ne surveille plus l'expression n° `n` (à partir de 1). |
+| `debug frame <n>` | Choisit le cadre `n` de la pile (0 : en haut) : ses variables, sa ligne. |
+| `debug panels` | Affiche les panneaux : variables, surveillance, pile (à côté de l'explorateur), console (en bas). |
+| `debug clear` | Vide la console de débogage. |
 | `debug list` | Configurations du projet. |
 | `debug init` | Crée `.cupride/debug.toml` (modèle commenté) s'il n'existe pas, et l'ouvre. |
 

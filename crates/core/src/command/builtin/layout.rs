@@ -34,6 +34,7 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
                     &crate::session::Session {
                         // Les points d'arrêt appartiennent à la session, pas au layout.
                         breakpoints: None,
+                        watches: None,
                         ..editor.capture_session()
                     },
                     &path,

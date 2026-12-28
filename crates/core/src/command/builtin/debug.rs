@@ -31,7 +31,34 @@ fn start(editor: &mut Editor, name: Option<&str>) -> CommandResult {
         }));
     };
     editor.debug_start(&config).map_err(failed)?;
+    show_panels(editor);
     Ok(CommandOutput::None)
+}
+
+/// À la première session, les panneaux du débogueur s'ouvrent à côté de l'éditeur.
+fn show_panels(editor: &mut Editor) {
+    let editing = editor
+        .active_panel()
+        .is_some_and(|p| editor.panel_document(p).is_some());
+    if editing && !editor.debug_panels_open() {
+        editor.open_debug_panels();
+    }
+}
+
+/// Texte de plusieurs mots.
+fn text_arg(help: &'static str) -> Arg {
+    Arg::new("texte")
+        .num_args(1..)
+        .required(true)
+        .action(clap::ArgAction::Append)
+        .allow_hyphen_values(true)
+        .help(help)
+}
+
+fn text(args: &clap::ArgMatches) -> String {
+    args.get_many::<String>("texte")
+        .map(|values| values.cloned().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
 }
 
 pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandError> {
@@ -63,6 +90,7 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
                     ..DebugConfig::default()
                 };
                 editor.debug_start(&config).map_err(failed)?;
+                show_panels(editor);
                 Ok(CommandOutput::None)
             },
         )
@@ -122,6 +150,92 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
             },
         ))?;
     }
+    registry.register(
+        CommandDef::new(
+            "debug",
+            "eval",
+            "Évalue une expression dans le cadre choisi ; le résultat va à la console de débogage",
+            |editor, args| {
+                editor.debug_evaluate(&text(args)).map_err(failed)?;
+                Ok(CommandOutput::None)
+            },
+        )
+        .arg(text_arg("Expression, dans le langage du programme")),
+    )?;
+    registry.register(
+        CommandDef::new(
+            "debug",
+            "watch",
+            "Surveille une expression : réévaluée à chaque arrêt",
+            |editor, args| {
+                editor.debug_watch(&text(args));
+                Ok(CommandOutput::None)
+            },
+        )
+        .arg(text_arg("Expression")),
+    )?;
+    registry.register(
+        CommandDef::new(
+            "debug",
+            "unwatch",
+            "Ne surveille plus l'expression numéro N (à partir de 1)",
+            |editor, args| {
+                let index: usize = *args.get_one("numero").expect("argument requis");
+                if index == 0 || !editor.debug_unwatch(index - 1) {
+                    return Err(failed(format!("pas d'expression surveillée n° {index}")));
+                }
+                Ok(CommandOutput::None)
+            },
+        )
+        .arg(
+            Arg::new("numero")
+                .required(true)
+                .value_parser(clap::value_parser!(usize))
+                .help("Numéro de l'expression"),
+        ),
+    )?;
+    registry.register(
+        CommandDef::new(
+            "debug",
+            "frame",
+            "Choisit le cadre N de la pile d'appels (0 : en haut) : variables et ligne montrées",
+            |editor, args| {
+                let index: usize = *args.get_one("numero").expect("argument requis");
+                let id = editor
+                    .debugger()
+                    .session()
+                    .and_then(|s| s.frames().get(index))
+                    .map(|f| f.id)
+                    .ok_or_else(|| failed(format!("pas de cadre n° {index}")))?;
+                editor.debug_select_frame(id);
+                Ok(CommandOutput::None)
+            },
+        )
+        .arg(
+            Arg::new("numero")
+                .required(true)
+                .value_parser(clap::value_parser!(usize))
+                .help("Numéro du cadre"),
+        ),
+    )?;
+    registry.register(CommandDef::new(
+        "debug",
+        "panels",
+        "Affiche les panneaux du débogueur : variables, expressions surveillées, pile, console",
+        |editor, _| {
+            editor.open_debug_panels();
+            Ok(CommandOutput::None)
+        },
+    ))?;
+    registry.register(CommandDef::new(
+        "debug",
+        "clear",
+        "Vide la console de débogage",
+        |editor, _| {
+            editor.debugger_mut().clear_console();
+            Ok(CommandOutput::None)
+        },
+    ))?;
     registry.register(CommandDef::new(
         "debug",
         "restart",

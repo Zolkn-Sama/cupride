@@ -56,6 +56,8 @@ impl App {
         self.hover_wait = None;
         self.hover_requested = Some((id, offset));
         self.editor.request_hover(id, offset, true);
+        // Programme débogué arrêté : la valeur de l'expression survolée.
+        self.editor.debug_hover(id, offset);
     }
 
     /// Retire l'infobulle (frappe, clic).
@@ -65,6 +67,7 @@ impl App {
         if self.editor.hover().is_some() {
             self.editor.clear_hover();
         }
+        self.editor.clear_debug_hover();
         if self.tooltip.take().is_some() {
             self.hover_key = None;
             self.request_redraw();
@@ -78,9 +81,24 @@ impl App {
         let mut lines = Vec::new();
         let mut anchor = None;
         if let Some((panel, id, offset)) = self.text_under(x, y) {
+            // Valeur de l'expression survolée, pendant une pause du programme débogué.
+            if let Some((_, _, range, text)) =
+                self.editor
+                    .debugger()
+                    .hover_value()
+                    .filter(|(document, at, ..)| {
+                        *document == id && self.hover_requested == Some((id, *at))
+                    })
+            {
+                lines.push(TooltipLine::colored(text, self.theme.warning));
+                anchor = self.offset_rect(panel, id, range.start);
+            }
             if let Some((diagnostic_lines, at)) = self.diagnostics_at(panel, id, offset) {
+                if !lines.is_empty() {
+                    lines.push(TooltipLine::colored("─".repeat(32), self.theme.border));
+                }
                 lines.extend(diagnostic_lines);
-                anchor = Some(at);
+                anchor = anchor.or(Some(at));
             }
             if let Some(hover) = self
                 .editor

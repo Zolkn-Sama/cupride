@@ -188,3 +188,83 @@ fn pas_a_pas() {
             .any(|l| l.text == "■ programme terminé (code 3)")
     );
 }
+
+#[test]
+#[ignore = "lldb-dap et cc requis"]
+fn inspecter_les_variables() {
+    use cupride_core::debug::ConsoleKind as Kind;
+    let dir = tempfile::tempdir().expect("dossier");
+    let (source, binary) = compile(dir.path());
+    let mut editor = Editor::new();
+    // Ligne 5 (`return r;`) de carre : n et r connus.
+    editor.toggle_breakpoint(&source, 4);
+    editor.debug_watch("n + r");
+    editor
+        .debug_start(&DebugConfig {
+            name: "démo".to_owned(),
+            adapter: Some(adapter()),
+            program: Some(binary.to_string_lossy().into_owned()),
+            ..DebugConfig::default()
+        })
+        .expect("lancé");
+    wait(&mut editor, |e| {
+        e.debugger()
+            .watches()
+            .first()
+            .is_some_and(|(_, r)| r.is_some())
+    });
+    assert_eq!(
+        editor.debugger().watches()[0]
+            .1
+            .and_then(Result::ok)
+            .map(|v| v.value.clone())
+            .as_deref(),
+        Some("56")
+    );
+    // Variables de la portée locale.
+    let start = Instant::now();
+    let rows = loop {
+        editor.poll_debug();
+        let rows = editor.debug_variable_tree();
+        if rows.iter().any(|r| r.name == "r") {
+            break rows;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "variables : {rows:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let n = rows.iter().find(|r| r.name == "n").expect("n");
+    assert_eq!(n.value, "7");
+    // Console.
+    editor.debug_evaluate("n * 2").expect("évaluée");
+    wait(&mut editor, |e| {
+        e.debugger()
+            .console()
+            .last()
+            .is_some_and(|l| l.kind == Kind::Result)
+    });
+    // lldb répond dans son format : `(int) $1 = 14`.
+    let result = editor
+        .debugger()
+        .console()
+        .last()
+        .map(|l| l.text.clone())
+        .unwrap_or_default();
+    assert!(result.ends_with("14"), "{result}");
+    // Pile : carre appelé par main.
+    let session = editor.debugger().session().expect("session");
+    let names: Vec<&str> = session
+        .frames()
+        .iter()
+        .take(2)
+        .map(|f| f.name.as_str())
+        .collect();
+    assert!(
+        names[0].contains("carre") && names[1].contains("main"),
+        "{names:?}"
+    );
+    editor.debug_stop().expect("arrêt");
+    wait(&mut editor, |e| !e.debugger().is_active());
+}

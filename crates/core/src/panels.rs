@@ -203,10 +203,16 @@ impl Editor {
             PanelKind::DIAGNOSTICS,
             PanelKind::REFERENCES,
         ];
+        // Panneaux du débogueur (sauf la console, en bas) : avec les autres panneaux latéraux.
+        let is_side = |kind: &str| {
+            side.contains(&kind)
+                || (kind.starts_with(crate::debug::PANEL_PREFIX)
+                    && kind != crate::debug::PANEL_CONSOLE)
+        };
         let neighbor = self.workspace().tree().panels().into_iter().find(|p| {
             self.workspace()
                 .panel(*p)
-                .is_some_and(|m| side.contains(&m.kind().as_str()))
+                .is_some_and(|m| is_side(m.kind().as_str()))
         });
         if let Some(neighbor) = neighbor {
             let panel = self.workspace_mut().create(PanelKind::new(kind));
@@ -249,12 +255,34 @@ impl Editor {
     /// active s'il y en a un, sinon dans une nouvelle zone en bas (`height` : part de la
     /// fenêtre).
     pub fn open_terminal_panel(&mut self, height: f32) -> PanelId {
+        self.open_bottom_panel(PanelKind::TERMINAL, height)
+    }
+
+    /// Affiche le panneau du bas de type `kind` (console de débogage…) : celui qui existe déjà,
+    /// sinon un nouveau, placé comme un terminal.
+    pub fn show_bottom_panel(&mut self, kind: &str, height: f32) -> PanelId {
+        let existing = self
+            .workspace()
+            .panels()
+            .find(|p| p.kind().as_str() == kind)
+            .map(|p| p.id());
+        if let Some(panel) = existing {
+            self.focus_panel(panel);
+            return panel;
+        }
+        self.open_bottom_panel(kind, height)
+    }
+
+    /// Ouvre un panneau du bas de type `kind` : en onglet à côté d'un terminal ou de la
+    /// console de débogage s'il y en a un, sinon dans une nouvelle zone en bas.
+    fn open_bottom_panel(&mut self, kind: &str, height: f32) -> PanelId {
         let neighbor = self.workspace().tree().panels().into_iter().find(|p| {
-            self.workspace()
-                .panel(*p)
-                .is_some_and(|m| m.kind().as_str() == PanelKind::TERMINAL)
+            self.workspace().panel(*p).is_some_and(|m| {
+                let other = m.kind().as_str();
+                other == PanelKind::TERMINAL || other == crate::debug::PANEL_CONSOLE
+            })
         });
-        let kind = PanelKind::new(PanelKind::TERMINAL);
+        let kind = PanelKind::new(kind);
         if let Some(neighbor) = neighbor {
             let panel = self.workspace_mut().create(kind);
             if let Err(error) = self.workspace_mut().tree_mut().add(panel, Some(neighbor)) {
