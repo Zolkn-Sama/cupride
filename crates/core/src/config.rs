@@ -163,6 +163,13 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Lignes d'historique gardées par terminal (remontées à la molette ou avec Maj+Page précédente).
 # scrollback = 10000
 
+[plugins]
+# Plugins installés (dossier plugins/ des données) : chargés à leur premier déclencheur.
+# enabled = true
+
+# Dossiers de plugins en plus, par exemple un plugin en développement (rechargé à chaud).
+# paths = []
+
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
 # indent_style = "tabs"
@@ -423,6 +430,25 @@ impl Default for LspConfig {
     }
 }
 
+/// Section `[plugins]` : plugins.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    /// Charger les plugins.
+    pub enabled: bool,
+    /// Dossiers de plugins en plus de celui des données (développement).
+    pub paths: Vec<PathBuf>,
+}
+
+impl Default for PluginsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            paths: Vec::new(),
+        }
+    }
+}
+
 /// Section `[terminal]` : terminal intégré.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -608,6 +634,8 @@ pub struct Config {
     pub lsp: LspConfig,
     /// Section `[terminal]`.
     pub terminal: TerminalConfig,
+    /// Section `[plugins]`.
+    pub plugins: PluginsConfig,
     /// Sections `[languages.<Nom>]`, par nom de langage.
     pub languages: BTreeMap<String, LanguageConfig>,
     /// Section `[keys]` : touches → ligne de commande (vide pour retirer un raccourci).
@@ -615,7 +643,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 13] = [
+const KNOWN_KEYS: [(&str, &[&str]); 14] = [
     (
         "editor",
         &[
@@ -654,6 +682,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 13] = [
     ("window", &["quit_on_last_close", "wayland_placement"]),
     ("lsp", &["enabled", "trace"]),
     ("terminal", &["shell", "shell_args", "scrollback"]),
+    ("plugins", &["enabled", "paths"]),
     ("keys", &[]),
 ];
 

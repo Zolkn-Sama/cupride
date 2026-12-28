@@ -14,6 +14,7 @@ arboard.workspace = true
 clap.workspace = true
 cupride-core.workspace = true
 cupride-ipc.workspace = true
+cupride-plugin-host.workspace = true
 cupride-render.workspace = true
 cupride-terminal.workspace = true
 cupride-ui.workspace = true

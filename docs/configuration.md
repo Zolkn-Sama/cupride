@@ -338,6 +338,15 @@ Le shell reçoit `TERM=xterm-256color`, `COLORTERM=truecolor` et `TERM_PROGRAM=C
 démarre dans le dossier du projet. La taille de la zone du terminal lui est transmise à chaque
 redimensionnement.
 
+## `[plugins]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `enabled` | `true`, `false` | `true` | Charger les plugins (dossier `plugins/` des données de CuprIDE). |
+| `paths` | liste de dossiers | `[]` | Dossiers de plugins en plus : chaque sous-dossier avec un `plugin.toml` est un plugin. Pour développer un plugin, qui y est rechargé à chaud. |
+
+Voir [l'API des plugins](plugins.md).
+
 ## Fichier par défaut
 
 ```toml

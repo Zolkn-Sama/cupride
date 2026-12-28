@@ -905,6 +905,7 @@ dependencies = [
  "clap",
  "cupride-core",
  "cupride-ipc",
+ "cupride-plugin-host",
  "cupride-render",
  "cupride-terminal",
  "cupride-ui",

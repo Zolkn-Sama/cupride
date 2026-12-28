@@ -11,13 +11,13 @@ use std::time::{Duration, Instant};
 
 use cupride_plugin_api::{API_VERSION, ApiVersion, Incompatibility};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, Store, StoreLimitsBuilder};
+use wasmtime::{Config, Engine, Store};
 
 use crate::bindings::Plugin as Bindings;
 use crate::bindings::exports::cupride::plugin::guest;
 use crate::manifest::{MANIFEST_FILE, Manifest, Trigger};
 use crate::permissions::{Effective, Grants, PathVars, Permission};
-use crate::state::{Documents, Effect, HostState, SharedClipboard};
+use crate::state::{Documents, Effect, HostState, Limiter, SharedClipboard};
 
 /// Limites de chaque plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -451,13 +451,10 @@ impl PluginHost {
         };
         let component =
             Component::new(&runtime.engine, bytes).map_err(|e| refused(e.to_string()))?;
-        let limits = StoreLimitsBuilder::new()
-            .memory_size(self.limits.memory)
-            .trap_on_grow_failure(true)
-            .instances(16)
-            .tables(16)
-            .memories(4)
-            .build();
+        let limits = Limiter {
+            max: self.limits.memory,
+            used: 0,
+        };
         let mut store = Store::new(
             &runtime.engine,
             HostState {
@@ -590,6 +587,90 @@ impl PluginHost {
         self.plugins.get(name).map(|p| &p.state)
     }
 
+    /// Événement de l'IDE, transmis aux plugins chargés qui s'y sont abonnés.
+    pub fn dispatch(&mut self, event: &PluginEvent) {
+        let names: Vec<String> = self
+            .plugins
+            .values()
+            .filter(|p| p.state == PluginState::Active)
+            .filter(|p| p.manifest.events.iter().any(|e| e == event.name()))
+            .map(|p| p.manifest.name.clone())
+            .collect();
+        let limit = self.limits.call;
+        let event = event.to_guest();
+        for name in names {
+            let _ = self.call(&name, limit, |store, guest| {
+                guest.call_on_event(store, event)
+            });
+        }
+    }
+
+    /// Mémoire linéaire utilisée par le plugin (0 s'il n'est pas chargé).
+    pub fn memory(&self, name: &str) -> usize {
+        self.plugins
+            .get(name)
+            .and_then(|p| p.instance.as_ref())
+            .map_or(0, |(store, _)| store.data().limits.used)
+    }
+
+    /// Désactive le plugin à la demande de l'utilisateur : il est déchargé.
+    pub fn disable_by_user(&mut self, name: &str) -> bool {
+        if !self.plugins.contains_key(name) {
+            return false;
+        }
+        if matches!(self.state(name), Some(PluginState::Active)) {
+            let limit = self.limits.call;
+            let _ = self.call(name, limit, |store, guest| guest.call_deactivate(store));
+        }
+        if let Some(plugin) = self.plugins.get_mut(name) {
+            plugin.instance = None;
+            plugin.state = PluginState::Disabled("désactivé par l'utilisateur".to_owned());
+        }
+        true
+    }
+
+    /// Réactive un plugin désactivé : il sera chargé à son prochain déclencheur.
+    pub fn enable(&mut self, name: &str) -> bool {
+        match self.plugins.get_mut(name) {
+            Some(plugin) => {
+                if matches!(plugin.state, PluginState::Disabled(_)) {
+                    plugin.state = PluginState::Installed;
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Recharge le plugin depuis son dossier (manifeste et composant relus). S'il était chargé,
+    /// il l'est de nouveau. Renvoie son nouveau manifeste.
+    pub fn reload(&mut self, name: &str) -> Result<Manifest, LoadError> {
+        let plugin = self
+            .plugins
+            .get(name)
+            .ok_or_else(|| LoadError::Manifest(format!("plugin inconnu : « {name} »")))?;
+        let was_active = plugin.state == PluginState::Active;
+        let dir = plugin.manifest.dir.clone();
+        let manifest = Manifest::load(&dir).map_err(LoadError::Manifest)?;
+        if manifest.name != name {
+            return Err(LoadError::Manifest(format!(
+                "le plugin « {name} » s'appelle maintenant « {} »",
+                manifest.name
+            )));
+        }
+        self.unload(name);
+        let new_name = self.install(manifest.clone())?;
+        if was_active {
+            self.activate(&new_name)?;
+        }
+        Ok(manifest)
+    }
+
+    /// Dossier du plugin.
+    pub fn dir(&self, name: &str) -> Option<&Path> {
+        self.plugins.get(name).map(|p| p.manifest.dir.as_path())
+    }
+
     /// Manifestes des plugins installés (chargés ou non).
     pub fn manifests(&self) -> impl Iterator<Item = &Manifest> {
         self.plugins.values().map(|p| &p.manifest)
@@ -637,6 +718,44 @@ fn trap_reason(error: &wasmtime::Error, limit: Duration) -> String {
             } else {
                 format!("planté : {text}")
             }
+        }
+    }
+}
+
+/// Événement de l'IDE pour les plugins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginEvent {
+    /// Document ouvert.
+    Opened(u64),
+    /// Document enregistré.
+    Saved(u64),
+    /// Document fermé.
+    Closed(u64),
+    /// Texte d'un document changé.
+    Changed(u64),
+    /// Document actif changé.
+    FocusChanged(Option<u64>),
+}
+
+impl PluginEvent {
+    /// Nom de l'abonnement (`events` du manifeste).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Opened(_) => "opened",
+            Self::Saved(_) => "saved",
+            Self::Closed(_) => "closed",
+            Self::Changed(_) => "changed",
+            Self::FocusChanged(_) => "focus-changed",
+        }
+    }
+
+    fn to_guest(self) -> guest::Event {
+        match self {
+            Self::Opened(id) => guest::Event::Opened(id),
+            Self::Saved(id) => guest::Event::Saved(id),
+            Self::Closed(id) => guest::Event::Closed(id),
+            Self::Changed(id) => guest::Event::Changed(id),
+            Self::FocusChanged(id) => guest::Event::FocusChanged(id),
         }
     }
 }

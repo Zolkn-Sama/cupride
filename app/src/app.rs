@@ -46,6 +46,7 @@ mod find;
 mod hover;
 mod overlays;
 mod pickers;
+mod plugins;
 mod terminals;
 
 use overlays::{CompletionCycle, Element};
@@ -231,6 +232,8 @@ pub(crate) struct App {
     view_drag: Option<PanelId>,
     /// Terminal de chaque tâche lancée, réutilisé quand elle est relancée.
     task_panels: HashMap<String, PanelId>,
+    /// Plugins installés et chargés.
+    plugins: plugins::Plugins,
 }
 
 impl App {
@@ -360,6 +363,7 @@ impl App {
             terminals,
             view_drag: None,
             task_panels: HashMap::new(),
+            plugins: plugins::Plugins::new(),
         }
     }
 
@@ -593,6 +597,8 @@ impl App {
     /// Après toute commande (raccourci, ligne de commande) : demandes à l'interface, réglages
     /// rechargés, curseur rallumé et nouvelle image.
     fn after_any_command(&mut self, start: Instant) {
+        self.process_ui_requests();
+        self.pump_plugins();
         self.process_ui_requests();
         self.prune_terminals();
         self.sync_terminal_launch();
@@ -1838,6 +1844,9 @@ impl ApplicationHandler<AppEvent> for App {
         }
         self.refresh_monitors(event_loop, true);
         self.sync_windows(event_loop);
+        // Manifestes seulement : les plugins sont chargés à leur premier déclencheur.
+        self.start_plugins();
+        self.after_any_command(Instant::now());
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, os_id: WindowId, event: WindowEvent) {
