@@ -381,7 +381,16 @@ impl Notify {
 /// Raison d'un échec de lancement, sans la liste du `PATH` que donne `portable-pty`.
 fn spawn_reason(message: &str) -> String {
     let lower = message.to_lowercase();
-    if lower.contains("in path") || lower.contains("not found") || lower.contains("no such file") {
+    // Unix : « not found in PATH », « No such file » ; Windows : « cannot find the file »
+    // (os error 2).
+    let missing = [
+        "in path",
+        "not found",
+        "no such file",
+        "cannot find the file",
+        "os error 2",
+    ];
+    if missing.iter().any(|m| lower.contains(m)) {
         return "programme introuvable (vérifier [terminal] shell et le PATH)".to_owned();
     }
     let first = message.lines().next().unwrap_or(message);
@@ -612,6 +621,15 @@ mod tests {
         assert!(status.is_some(), "le processus aurait dû s'arrêter");
         // Écrire à un processus terminé est sans effet.
         pty.write("echo\r");
+    }
+
+    #[test]
+    fn raison_courte_d_un_lancement_impossible() {
+        let windows = "CreateProcessW in cwd C:\\U failed: The system cannot find the file specified. (os error 2)";
+        assert!(spawn_reason(windows).contains("introuvable"));
+        let unix = "Unable to spawn x because it was not found in PATH \"/bin\"";
+        assert!(spawn_reason(unix).contains("introuvable"));
+        assert_eq!(spawn_reason("accès refusé"), "accès refusé");
     }
 
     #[test]
