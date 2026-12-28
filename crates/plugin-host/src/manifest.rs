@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use cupride_plugin_api::ApiVersion;
 use serde::Deserialize;
 
+use crate::permissions::Permissions;
+
 /// Nom du fichier du manifeste.
 pub const MANIFEST_FILE: &str = "plugin.toml";
 
@@ -29,6 +31,10 @@ pub struct Manifest {
     pub description: String,
     /// Composant WebAssembly (chemin absolu).
     pub component: PathBuf,
+    /// Dossier du plugin.
+    pub dir: PathBuf,
+    /// Permissions déclarées.
+    pub permissions: Permissions,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +47,8 @@ struct Raw {
     description: String,
     #[serde(default = "default_component")]
     component: PathBuf,
+    #[serde(default)]
+    permissions: Permissions,
 }
 
 fn default_component() -> PathBuf {
@@ -76,12 +84,15 @@ impl Manifest {
             ));
         }
         let api = raw.api.parse::<ApiVersion>().map_err(|e| e.to_string())?;
+        raw.permissions.validate()?;
         Ok(Self {
             name: raw.name,
             version: raw.version,
             api,
             description: raw.description,
             component: dir.join(raw.component),
+            dir: dir.to_path_buf(),
+            permissions: raw.permissions,
         })
     }
 }
