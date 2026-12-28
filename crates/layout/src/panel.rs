@@ -47,6 +47,8 @@ impl PanelKind {
     pub const REFERENCES: &'static str = "references";
     /// Terminal intégré.
     pub const TERMINAL: &'static str = "terminal";
+    /// Erreurs reconnues dans la sortie d'une tâche.
+    pub const PROBLEMS: &'static str = "problems";
 
     /// Type nommé `name`.
     pub fn new(name: impl Into<String>) -> Self {

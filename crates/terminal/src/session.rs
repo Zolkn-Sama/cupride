@@ -36,6 +36,8 @@ pub struct Session {
     pty: Option<Pty>,
     emulator: Emulator,
     title: Option<String>,
+    /// Titre imposé (nom d'une tâche), prioritaire sur celui du programme.
+    label: Option<String>,
     exit: Option<ExitStatus>,
 }
 
@@ -56,6 +58,7 @@ impl Session {
             pty: None,
             emulator: Emulator::new(size, scrollback),
             title: None,
+            label: None,
             exit: None,
         };
         session.start();
@@ -80,6 +83,24 @@ impl Session {
                 self.emulator.advance(message.as_bytes());
             }
         }
+    }
+
+    /// Remplace le programme par `shell`, lancé dans `cwd` (le précédent est arrêté) ;
+    /// l'historique est gardé.
+    pub fn replace(&mut self, shell: Shell, cwd: Option<&Path>) {
+        self.shell = shell;
+        self.cwd = cwd.map(Path::to_path_buf);
+        self.restart();
+    }
+
+    /// Titre imposé (nom d'une tâche), à la place de celui du programme.
+    pub fn set_label(&mut self, label: Option<String>) {
+        self.label = label;
+    }
+
+    /// Toute la sortie, historique compris, en texte.
+    pub fn output_text(&self) -> String {
+        self.emulator.all_text()
     }
 
     /// Relance le programme (après sa fin, ou pour repartir de zéro) ; l'historique est gardé.
@@ -225,6 +246,9 @@ impl Session {
 
     /// Titre : celui donné par le programme, sinon le nom du shell.
     pub fn title(&self) -> String {
+        if let Some(label) = &self.label {
+            return label.clone();
+        }
         if let Some(title) = self.title.as_deref().filter(|t| !t.trim().is_empty()) {
             return title.to_owned();
         }
@@ -339,6 +363,32 @@ mod tests {
         assert!(poll_until(&mut session, |s| !s.is_running()));
         assert!(session.emulator().screen_text().contains("lu:abcé"));
         assert!(session.title().starts_with("sh"), "{}", session.title());
+    }
+
+    #[test]
+    fn tache_remplacee_et_sortie_complete() {
+        let mut session = Session::spawn(
+            Shell::command_line("echo premiere"),
+            None,
+            Size::new(5, 40),
+            100,
+            Waker::none(),
+        );
+        session.set_label(Some("build".to_owned()));
+        assert_eq!(session.title(), "build");
+        assert!(poll_until(&mut session, |s| !s.is_running()));
+        let variable = if cfg!(windows) { "%TACHE%" } else { "$TACHE" };
+        session.replace(
+            Shell::command_line(&format!("echo seconde {variable}"))
+                .with_env([("TACHE".to_owned(), "ok".to_owned())]),
+            None,
+        );
+        assert!(poll_until(&mut session, |s| !s.is_running()));
+        let text = session.output_text();
+        assert!(
+            text.contains("premiere") && text.contains("seconde ok"),
+            "{text:?}"
+        );
     }
 
     #[test]

@@ -9,6 +9,8 @@ pub struct Shell {
     program: Option<String>,
     /// Arguments.
     args: Vec<String>,
+    /// Variables d'environnement ajoutées.
+    env: Vec<(String, String)>,
 }
 
 impl Shell {
@@ -27,7 +29,24 @@ impl Shell {
         Self {
             program: Some(program.into()),
             args: args.into_iter().map(Into::into).collect(),
+            env: Vec::new(),
         }
+    }
+
+    /// Ligne de commande `line`, lancée par le shell du système : `sh -c` (Unix), `cmd /C`
+    /// (Windows).
+    pub fn command_line(line: &str) -> Self {
+        if cfg!(windows) {
+            Self::new("cmd.exe", ["/C", line])
+        } else {
+            Self::new("/bin/sh", ["-c", line])
+        }
+    }
+
+    /// Avec ces variables d'environnement en plus.
+    pub fn with_env(mut self, env: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.env.extend(env);
+        self
     }
 
     /// Shell de la configuration (`[terminal] shell` et `shell_args`) : un programme vide donne
@@ -37,6 +56,7 @@ impl Shell {
         Self {
             program: (!program.is_empty()).then(|| program.to_owned()),
             args: args.to_vec(),
+            env: Vec::new(),
         }
     }
 
@@ -60,13 +80,18 @@ impl Shell {
 
     /// Commande à lancer dans le pseudo-terminal.
     pub(crate) fn command(&self) -> CommandBuilder {
-        if self.program.is_none() && self.args.is_empty() {
+        let mut command = if self.program.is_none() && self.args.is_empty() {
             // Shell de l'utilisateur, en shell de connexion sous Unix (argv0 « -zsh »), comme
             // le lancent les autres terminaux : son profil est lu.
-            return CommandBuilder::new_default_prog();
+            CommandBuilder::new_default_prog()
+        } else {
+            let mut command = CommandBuilder::new(self.program());
+            command.args(&self.args);
+            command
+        };
+        for (key, value) in &self.env {
+            command.env(key, value);
         }
-        let mut command = CommandBuilder::new(self.program());
-        command.args(&self.args);
         command
     }
 }

@@ -231,6 +231,7 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 | `diagnostic previous` | `Maj+F8` | `Maj+F8` |
 | `ui diagnostics` | `Ctrl+Maj+M` | `Cmd+Maj+M` |
 | `terminal new` | ``Ctrl+` `` | ``Ctrl+` `` |
+| `task rerun` | `Ctrl+Maj+B` | `Cmd+Maj+B` |
 | `ui outline` | `Ctrl+Maj+O` | `Cmd+Maj+O` |
 | `ui find` | `Ctrl+F` | `Cmd+F` |
 | `ui replace` | `Ctrl+H` | `Option+Cmd+F` |

@@ -26,6 +26,8 @@ pub enum UiRequest {
     ProjectSearch(u64),
     /// Montrer ce fichier ou ce dossier dans l'explorateur (dossiers parents dépliés).
     Reveal(std::path::PathBuf),
+    /// Lancer une tâche dans un terminal.
+    RunTask(TaskRun),
     /// Agir sur le terminal du panneau `panel`.
     Terminal {
         /// Panneau du terminal.
@@ -59,4 +61,17 @@ pub enum TerminalAction {
     FindNext,
     /// Occurrence précédente (plus haut).
     FindPrevious,
+}
+
+/// Tâche à lancer dans un terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskRun {
+    /// Nom de la tâche : le terminal qui l'a déjà lancée est réutilisé.
+    pub name: String,
+    /// Ligne de commande, pour le shell.
+    pub command: String,
+    /// Dossier où la lancer.
+    pub cwd: std::path::PathBuf,
+    /// Variables d'environnement ajoutées.
+    pub env: Vec<(String, String)>,
 }

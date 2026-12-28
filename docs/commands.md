@@ -652,6 +652,42 @@ htop…), qui la reçoivent ; Maj force alors la sélection.
 | `terminal clear` | Efface l'écran et l'historique (`Cmd+K` sous macOS). |
 | `terminal restart` | Arrête le processus et relance le shell, en gardant l'historique. |
 
+## `task` — tâches du projet
+
+Les tâches sont décrites dans `.cupride/tasks.toml`, à la racine du projet :
+
+```toml
+[[task]]
+name = "build"
+command = "cargo build"
+
+[[task]]
+name = "test"
+command = "cargo test"
+cwd = "crates/core"          # relatif au projet
+matchers = ["rust"]          # formats d'erreurs ; par défaut, tous les formats intégrés
+env = { RUST_BACKTRACE = "1" }
+
+[[matcher]]                  # format de l'utilisateur
+name = "lint"
+pattern = '^(?P<file>[^:]+):(?P<line>\d+): (?P<message>.*)$'
+```
+
+La commande est lancée par le shell du système (`sh -c`, `cmd /C` sous Windows) dans un terminal
+au nom de la tâche ; relancer la tâche réutilise ce terminal. À la fin, les erreurs de la sortie
+sont reconnues et listées dans le panneau des problèmes (Entrée ou double clic : ouvrir à la
+bonne ligne). Formats intégrés : `rust` (rustc, cargo), `gcc` (gcc, clang, go, tsc… :
+`fichier:ligne:colonne: error: message`) et `python` (traces). Un format de l'utilisateur est une
+expression régulière avec les groupes `file` et `line`, et facultativement `column`, `message` et
+`severity`.
+
+| Commande | Description |
+|---|---|
+| `task list` | Tâches du projet et leur commande. |
+| `task run <nom>` | Lance la tâche dans un terminal. |
+| `task rerun` | Relance la dernière tâche lancée (`Ctrl+Maj+B`, `Cmd+Maj+B` sous macOS). |
+| `ui problems` | Panneau des erreurs reconnues dans la sortie de la dernière tâche terminée. |
+
 ## `layout` — layouts nommés
 
 Un layout nommé garde une disposition complète — zones et proportions, onglets, fichiers,
