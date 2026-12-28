@@ -70,3 +70,22 @@ rattachement fait), les points d'arrêt posés, puis le programme démarre. La s
 et de l'adaptateur va à la console de débogage ; une erreur de lancement (programme introuvable…)
 est notifiée, et la session terminée. `debug stop` arrête le programme lancé ; un programme
 auquel on s'est rattaché continue sans le débogueur.
+
+## Points d'arrêt
+
+Un point d'arrêt se pose par `F9`, par un clic dans la colonne des marqueurs de la gouttière
+(à gauche des numéros ; sur une ligne repliable, ce clic replie : `F9` reste disponible), ou par
+les commandes `breakpoint …`. Il peut avoir :
+
+- une **condition** (`breakpoint condition x > 3`) : le programme ne s'arrête que si elle est
+  vraie ;
+- un **compteur** (`breakpoint hit 3`) : il ne s'arrête qu'à ce passage ;
+- un **message** (`breakpoint log x vaut {x}`) : point de journalisation, qui écrit dans la
+  console sans arrêter.
+
+Dans la gouttière, une pastille rouge marque un point d'arrêt, orange s'il a une condition ou un
+compteur, bleue pour un point de journalisation ; réduite et grisée, il est désactivé ou
+l'adaptateur n'a pas pu le poser (pas de code à cette ligne : `breakpoint list` en donne la
+raison). Les points d'arrêt suivent leurs lignes quand le fichier est modifié, sont donnés à
+l'adaptateur à chaque changement (aussi pendant une session), et sont **gardés dans la session**
+du projet : ils sont là au prochain lancement. Les layouts nommés ne les touchent pas.

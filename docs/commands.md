@@ -764,3 +764,19 @@ du projet sont dans `.cupride/debug.toml` ; voir [le débogage](debug.md).
 | `debug stop` | Termine la session : le programme lancé est arrêté ; celui auquel on s'est rattaché continue. |
 | `debug list` | Configurations du projet. |
 | `debug init` | Crée `.cupride/debug.toml` (modèle commenté) s'il n'existe pas, et l'ouvre. |
+
+## `breakpoint` — points d'arrêt
+
+Les commandes visent la ligne du curseur du fichier actif, ou `--line N` (à partir de 1). Un clic
+dans la colonne des marqueurs de la gouttière (hors marqueur de pli) ou `F9` pose ou retire un
+point d'arrêt.
+
+| Commande | Description |
+|---|---|
+| `breakpoint toggle [--line N]` | Pose un point d'arrêt, ou retire celui qui est là. |
+| `breakpoint condition [--line N] [expression…]` | Ne s'arrête que si l'expression est vraie (`x > 3`) ; sans expression, la condition est retirée. |
+| `breakpoint hit [--line N] [compte]` | Ne s'arrête qu'au passage indiqué (`3`, `>= 10`… selon l'adaptateur). |
+| `breakpoint log [--line N] [message…]` | Point de journalisation : écrit le message dans la console, `{expression}` remplacée, sans arrêter. |
+| `breakpoint disable [--line N]`, `breakpoint enable [--line N]` | Désactive le point d'arrêt sans le retirer, ou le réactive. |
+| `breakpoint clear [--all]` | Retire les points d'arrêt du fichier actif, ou de tous. |
+| `breakpoint list` | Tous les points d'arrêt, avec leur état pendant une session (✓ posé, ou la raison du refus). |

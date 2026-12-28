@@ -72,3 +72,63 @@ fn lancer_un_programme_c() {
         "{console:?}"
     );
 }
+
+#[test]
+#[ignore = "lldb-dap et cc requis"]
+fn points_d_arret_conditionnel_et_de_journalisation() {
+    use cupride_core::debug::Breakpoint;
+    let dir = tempfile::tempdir().expect("dossier");
+    let (source, binary) = compile(dir.path());
+    let mut editor = Editor::new();
+    // Ligne 4 (`int r = n * n;`) : journal ; ligne 10 (`printf`) : arrêt si x vaut 49 ;
+    // ligne 30 : pas de code, refusé par l'adaptateur.
+    editor.set_breakpoint(
+        &source,
+        Breakpoint {
+            log_message: Some("n vaut {n}".to_owned()),
+            ..Breakpoint::at(3)
+        },
+    );
+    editor.set_breakpoint(
+        &source,
+        Breakpoint {
+            condition: Some("x == 49".to_owned()),
+            ..Breakpoint::at(9)
+        },
+    );
+    editor.toggle_breakpoint(&source, 29);
+    editor
+        .debug_start(&DebugConfig {
+            name: "démo".to_owned(),
+            adapter: Some(adapter()),
+            program: Some(binary.to_string_lossy().into_owned()),
+            ..DebugConfig::default()
+        })
+        .expect("lancé");
+    wait(&mut editor, |e| {
+        e.debugger().session().and_then(|s| s.frame()).is_some()
+    });
+    let session = editor.debugger().session().expect("session");
+    let frame = session.frame().expect("cadre");
+    assert_eq!((frame.name.as_str(), frame.line), ("main", 10), "{frame:?}");
+    assert_eq!(
+        session.stop().map(|s| s.reason.as_str()),
+        Some("breakpoint")
+    );
+    let debugger = editor.debugger();
+    assert!(
+        debugger
+            .breakpoint_status(&source, 9)
+            .is_some_and(|s| s.verified)
+    );
+    assert!(
+        debugger
+            .console()
+            .iter()
+            .any(|l| l.text.contains("n vaut 7")),
+        "{:?}",
+        debugger.console()
+    );
+    editor.debug_stop().expect("arrêt");
+    wait(&mut editor, |e| !e.debugger().is_active());
+}
