@@ -229,6 +229,8 @@ pub(crate) struct App {
     terminals: cupride_ui::SharedTerminals,
     /// Panneau qui a reçu le dernier clic et suit le glisser de la souris (terminal).
     view_drag: Option<PanelId>,
+    /// Terminal de chaque tâche lancée, réutilisé quand elle est relancée.
+    task_panels: HashMap<String, PanelId>,
 }
 
 impl App {
@@ -357,6 +359,7 @@ impl App {
             fatal: None,
             terminals,
             view_drag: None,
+            task_panels: HashMap::new(),
         }
     }
 

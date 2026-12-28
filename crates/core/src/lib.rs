@@ -43,6 +43,7 @@ pub mod recovery;
 pub mod search;
 pub mod session;
 pub mod snippet;
+pub mod tasks;
 mod ui_request;
 mod windows;
 
@@ -52,4 +53,4 @@ pub use cupride_text as text;
 pub use document::{DiskState, Document, DocumentError, LineEnding};
 pub use editor::{DocumentId, Editor, TrashFn};
 pub use panels::{LayoutMetrics, NewPanel};
-pub use ui_request::{TerminalAction, UiRequest};
+pub use ui_request::{TaskRun, TerminalAction, UiRequest};

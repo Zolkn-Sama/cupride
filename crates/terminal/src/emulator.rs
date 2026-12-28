@@ -609,6 +609,18 @@ impl Emulator {
         text.trim_end().to_owned()
     }
 
+    /// Toute la sortie, historique compris ; les lignes repliées par la largeur sont
+    /// recollées.
+    pub fn all_text(&self) -> String {
+        let grid = self.term.grid();
+        let top = Point::new(Line(-(grid.history_size() as i32)), Column(0));
+        let bottom = Point::new(
+            Line(grid.screen_lines() as i32 - 1),
+            Column(grid.columns().saturating_sub(1)),
+        );
+        self.term.bounds_to_string(top, bottom)
+    }
+
     /// Texte de toute la zone visible, une ligne par ligne de la grille.
     pub fn screen_text(&self) -> String {
         (0..self.term.screen_lines())

@@ -94,6 +94,33 @@ impl Terminals {
         })
     }
 
+    /// Lance `shell` dans `cwd` pour le panneau `panel`, à la place de son programme s'il en a
+    /// déjà un (l'historique est gardé), sous le titre `label`.
+    pub fn launch(
+        &mut self,
+        panel: PanelId,
+        shell: Shell,
+        cwd: Option<&std::path::Path>,
+        label: Option<String>,
+    ) -> &mut Session {
+        let session = match self.sessions.entry(panel) {
+            std::collections::hash_map::Entry::Occupied(entry) => {
+                let session = entry.into_mut();
+                session.replace(shell, cwd);
+                session
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(Session::spawn(
+                shell,
+                cwd,
+                Size::default(),
+                self.launch.scrollback,
+                self.waker.clone(),
+            )),
+        };
+        session.set_label(label);
+        session
+    }
+
     /// Session du panneau `panel`, si elle existe.
     pub fn get(&self, panel: PanelId) -> Option<&Session> {
         self.sessions.get(&panel)

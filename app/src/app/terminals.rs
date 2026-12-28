@@ -4,10 +4,10 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use cupride_core::TerminalAction;
 use cupride_core::clipboard::ClipboardKind;
 use cupride_core::layout::{PanelId, PanelKind};
 use cupride_core::notifications::Level;
+use cupride_core::{TaskRun, TerminalAction};
 use cupride_terminal::Shell;
 use cupride_ui::{SharedTerminals, TerminalLaunch, TerminalView, ViewRegistry};
 
@@ -49,13 +49,75 @@ impl App {
         self.terminals
             .borrow_mut()
             .retain(|panel| workspace.panel(panel).is_some());
+        self.task_panels
+            .retain(|_, panel| workspace.panel(*panel).is_some());
+    }
+
+    /// Lance une tâche : dans le terminal qui l'a déjà lancée (le programme précédent est
+    /// arrêté), sinon dans un nouveau terminal.
+    pub(super) fn run_task(&mut self, run: TaskRun) {
+        self.prune_terminals();
+        let panel = match self.task_panels.get(&run.name) {
+            Some(&panel) => {
+                self.editor.focus_panel(panel);
+                panel
+            }
+            None => self.editor.open_terminal_panel(0.3),
+        };
+        self.task_panels.insert(run.name.clone(), panel);
+        let shell = Shell::command_line(&run.command).with_env(run.env);
+        self.terminals
+            .borrow_mut()
+            .launch(panel, shell, Some(&run.cwd), Some(run.name.clone()));
+        self.editor.notify(
+            Level::Info,
+            format!("tâche « {} » : {}", run.name, run.command),
+        );
+        self.redraw_all();
+    }
+
+    /// Une tâche s'est terminée : ses erreurs sont reconnues dans sa sortie.
+    fn task_finished(&mut self, panel: PanelId, status: &cupride_terminal::ExitStatus) {
+        let Some(name) = self
+            .task_panels
+            .iter()
+            .find(|(_, p)| **p == panel)
+            .map(|(name, _)| name.clone())
+        else {
+            return;
+        };
+        let output = self
+            .terminals
+            .borrow()
+            .get(panel)
+            .map(cupride_terminal::Session::output_text)
+            .unwrap_or_default();
+        let problems = self.editor.set_task_output(&name, &output);
+        let (level, verdict) = if status.success() {
+            (Level::Info, "terminée".to_owned())
+        } else {
+            (Level::Error, format!("échouée ({status})"))
+        };
+        let problems = match problems {
+            0 => String::new(),
+            n => format!(", {n} problème(s) : ui problems"),
+        };
+        self.editor
+            .notify(level, format!("tâche « {name} » {verdict}{problems}"));
     }
 
     /// Un terminal a écrit : sortie interprétée, et fenêtres qui l'affichent redessinées.
     pub(super) fn poll_terminals(&mut self) {
         self.prune_terminals();
         let updates = self.terminals.borrow_mut().poll();
+        if updates.iter().any(|(_, u)| u.exited.is_some()) {
+            // Notification de fin de tâche, panneau des problèmes : toutes les fenêtres.
+            self.redraw_all();
+        }
         for (panel, update) in updates {
+            if let Some(status) = &update.exited {
+                self.task_finished(panel, status);
+            }
             if let Some((primary, text)) = update.copied {
                 let kind = if primary {
                     ClipboardKind::Primary

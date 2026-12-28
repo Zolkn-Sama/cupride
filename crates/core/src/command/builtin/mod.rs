@@ -24,6 +24,7 @@ mod search;
 mod structure;
 mod syntax;
 mod tab;
+mod task;
 mod terminal;
 mod theme;
 mod ui;
@@ -49,6 +50,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     theme::register(registry)?;
     panel::register(registry)?;
     terminal::register(registry)?;
+    task::register(registry)?;
     tab::register(registry)?;
     layout::register(registry)?;
     explorer::register(registry)?;
