@@ -445,7 +445,8 @@ mod tests {
         assert!(bad("relatif/x"));
         assert!(bad("${project}/${home}"));
         assert!(!bad("${home}/.notes"));
-        assert!(!bad("/tmp"));
+        let absolute = if cfg!(windows) { r"C:\outils" } else { "/tmp" };
+        assert!(!bad(absolute));
     }
 
     #[test]
