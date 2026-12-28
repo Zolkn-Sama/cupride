@@ -983,6 +983,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cupride-pkg"
+version = "0.1.0"
+dependencies = [
+ "semver",
+ "serde",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "cupride-plugin-api"
 version = "0.1.0"
 dependencies = [

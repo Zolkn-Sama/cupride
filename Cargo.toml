@@ -14,6 +14,7 @@ members = [
     "crates/plugin-api",
     "crates/plugin-host",
     "crates/plugin-sdk",
+    "crates/pkg",
     "examples/plugins/bonjour",
     "plugins/fichiers",
     "tools/plugin-pack",
@@ -45,6 +46,7 @@ cupride-plugin-api = { path = "crates/plugin-api" }
 cupride-plugin-host = { path = "crates/plugin-host" }
 cupride-plugin-sdk = { path = "crates/plugin-sdk" }
 cupride-plugin-pack = { path = "tools/plugin-pack" }
+cupride-pkg = { path = "crates/pkg" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
 anyhow = "1.0.100"
@@ -109,6 +111,9 @@ wasmprinter = "0.264.0"
 wat = "1.264.0"
 # SDK des plugins : liaisons côté plugin
 wit-bindgen = { version = "0.57.1", default-features = false, features = ["macros", "realloc", "std"] }
+
+# Paquets : versions semver
+semver = { version = "1.0.28", features = ["serde"] }
 
 # Journalisation
 tracing = "0.1.41"
