@@ -18,8 +18,8 @@ use cupride_core::layout::PanelId;
 use cupride_render::text::{Buffer, Metrics, Shaping, Wrap, cosmic_text};
 use cupride_render::{Color, Layer, Quad, Rect, TextItem, TextSystem};
 use cupride_terminal::{
-    Cell, CursorShape, Damage, KeyModifiers, MouseAction, MouseButton, MouseEvent, Palette, Rgb,
-    SelectionKind, Session, Shell, Size, TermKey, Update, Waker,
+    Cell, CursorShape, Damage, KeyModifiers, Link, MouseAction, MouseButton, MouseEvent, Palette,
+    Rgb, SelectionKind, Session, Shell, Size, TermKey, Update, Waker,
 };
 
 use crate::editor_view::{Pointer, ViewSettings};
@@ -525,6 +525,41 @@ fn term_key(key: Key) -> Option<TermKey> {
     })
 }
 
+/// Commande qui suit le lien de la cellule (`line`, `column`) : fichier ouvert à sa ligne, ou
+/// adresse ouverte dans le navigateur. `None` sans lien, ou pour un fichier qui n'existe pas.
+fn link_action(session: &Session, line: usize, column: usize) -> Option<ViewAction> {
+    use cupride_core::command::quote;
+    match session.emulator().link_at(line, column)? {
+        Link::Url(url) => Some(ViewAction::Run(format!("ui open-url {}", quote(&url)))),
+        Link::Path { path, line, column } => {
+            let path = resolve_path(&path, session.cwd())?;
+            let mut command = format!("file open {} --line {line}", quote(&path.to_string_lossy()));
+            if let Some(column) = column {
+                command.push_str(&format!(" --column {column}"));
+            }
+            Some(ViewAction::Run(command))
+        }
+    }
+}
+
+/// Chemin d'un lien : `~` pour le dossier personnel, relatif au dossier du terminal. `None`
+/// s'il n'existe pas.
+fn resolve_path(text: &str, cwd: Option<&std::path::Path>) -> Option<PathBuf> {
+    let home =
+        || std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let path = match text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\")) {
+        Some(rest) => home()?.join(rest),
+        None => PathBuf::from(text),
+    };
+    let path = if path.is_absolute() {
+        path
+    } else {
+        let base = cwd.map(ToOwned::to_owned).or_else(home)?;
+        base.join(path)
+    };
+    path.is_file().then_some(path)
+}
+
 fn hash_cells(cells: &[Cell]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for cell in cells {
@@ -787,6 +822,19 @@ impl PanelView for TerminalView {
         let event = self.mouse_event(MouseAction::Press(MouseButton::Left), x, y);
         let (line, column) = (event.line, event.column);
         let modifiers = self.modifiers;
+        // Cmd+clic (macOS), Ctrl+clic ailleurs : suivre le lien sous la souris.
+        let follow = if cfg!(target_os = "macos") {
+            modifiers.meta
+        } else {
+            modifiers.ctrl
+        };
+        if follow
+            && let Some(action) = self
+                .with_session(|s| link_action(s, line, column))
+                .flatten()
+        {
+            return action;
+        }
         // Maj force la sélection, même si le programme demande la souris.
         let reported = !modifiers.shift && self.with_session(|s| s.mouse(event)) == Some(true);
         self.reporting_drag = reported;
@@ -905,6 +953,23 @@ mod tests {
             TerminalView::ide_shortcut(&combo(copy)),
             Some(ViewAction::Run("terminal copy".to_owned()))
         );
+    }
+
+    #[test]
+    fn chemins_des_liens() {
+        let dir = std::env::temp_dir().join("cupride-liens");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+        assert_eq!(
+            resolve_path("src/main.rs", Some(&dir)),
+            Some(dir.join("src/main.rs"))
+        );
+        let absolute = dir.join("src/main.rs");
+        assert_eq!(
+            resolve_path(&absolute.to_string_lossy(), None),
+            Some(absolute.clone())
+        );
+        assert_eq!(resolve_path("src/absent.rs", Some(&dir)), None);
     }
 
     #[test]

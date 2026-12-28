@@ -98,6 +98,11 @@ impl Session {
         self.label = label;
     }
 
+    /// Dossier où le programme a été lancé.
+    pub fn cwd(&self) -> Option<&Path> {
+        self.cwd.as_deref()
+    }
+
     /// Toute la sortie, historique compris, en texte.
     pub fn output_text(&self) -> String {
         self.emulator.all_text()
