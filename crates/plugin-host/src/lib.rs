@@ -29,6 +29,6 @@ pub use permissions::{
     DocumentsAccess, Effective, FileScope, Grants, PathVars, Permission, Permissions,
 };
 pub use state::{
-    ClipboardAccess, DocumentSnapshot, Documents, Effect, NoticeLevel, PanelLine, PanelSpan,
-    PluginCommand, Point, Role, SharedClipboard, TextEdit,
+    ClipboardAccess, DocumentSnapshot, Documents, Effect, NoticeLevel, PackageInfo, PanelLine,
+    PanelSpan, PluginCommand, Point, Role, SharedClipboard, TextEdit,
 };

@@ -348,6 +348,13 @@ redimensionnement.
 
 Voir [l'API des plugins](plugins.md).
 
+## `[packages]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `registry` | adresse ou dossier | registre officiel | Index des paquets : fichiers bruts d'un dépôt Git (`https://raw.githubusercontent.com/…/main`) ou dossier local. Voir [les paquets](packages.md). |
+| `suggestions` | booléen | `true` | À l'ouverture d'un projet, suggérer les paquets de langage de ses fichiers que l'IDE ne prend pas encore en charge. Rien n'est installé sans vous. |
+
 ## Fichier par défaut
 
 ```toml

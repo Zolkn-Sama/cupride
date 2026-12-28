@@ -273,6 +273,7 @@ puis `plugin grant fichiers` (lecture du projet, commandes de l'IDE).
 | `ui` | Notifications ; éléments de la barre d'état. | — |
 | `files` | Lire, écrire, lister des fichiers (avec les fichiers ignorés par `.gitignore`), dossier du projet, surveiller des dossiers (`files-changed`). | `files`, avec une portée (dossiers) |
 | `config` | Lire les options de la configuration de l'IDE, telles qu'elles s'appliquent. | — |
+| `packages` | Lire les paquets du registre (index en cache) et leur version installée, pour une bibliothèque de paquets. | — |
 | `clipboard` | Lire et remplacer le texte du presse-papiers. | `clipboard` |
 
 Les noms donnés par un plugin sont toujours préfixés par l'hôte : la commande `format` du plugin

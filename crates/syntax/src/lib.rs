@@ -25,7 +25,7 @@ mod syntax;
 pub use edits::{MAX_INCREMENTAL_EDITS, input_edits};
 pub use folds::FoldRegion;
 pub use highlight::{Highlight, MAX_HIGHLIGHT_BYTES};
-pub use languages::{LanguageConfig, config_for};
+pub use languages::{LanguageConfig, WasmGrammar, config_for, register_wasm, supported};
 pub use structure::partner;
 pub use symbols::Symbol;
 pub use syntax::{SYNC_BUDGET, Syntax, Waker};

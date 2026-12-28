@@ -1,0 +1,18 @@
+[package]
+name = "java"
+version = "0.1.0"
+kind = "language"
+description = "Java : coloration et structure (Tree-sitter), serveur jdtls"
+authors = ["CuprIDE"]
+license = "MIT"
+keywords = ["langage", "tree-sitter"]
+
+[language]
+name = "Java"
+extensions = ["java"]
+grammar = "tree-sitter-java.wasm"
+queries = "queries"
+comment = "//"
+indent_style = "spaces"
+indent_width = 4
+lsp = { command = "jdtls", args = [], install = "https://github.com/eclipse-jdtls/eclipse.jdt.ls (Eclipse JDT Language Server)" }

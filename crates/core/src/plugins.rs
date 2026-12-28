@@ -138,6 +138,16 @@ impl Editor {
         self.plugin_status.get(name).map(String::as_str)
     }
 
+    /// Un paquet de langage vient d'être installé : les documents ouverts redétectent leur
+    /// langage et refont leur analyse ; leur serveur de langage est lancé s'il y en a un.
+    pub fn language_installed(&mut self, name: &str) {
+        for (_, document) in &mut self.documents {
+            document.refresh_language(name);
+        }
+        self.sync_lsp();
+        self.flush_events();
+    }
+
     /// Retire toutes les commandes du plugin `plugin`.
     pub fn unregister_plugin_commands(&mut self, plugin: &str) {
         let names: Vec<String> = self

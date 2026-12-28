@@ -51,7 +51,7 @@ const DEFAULT_PAGE_LINES: usize = 30;
 /// ouvert plusieurs fois correspond toujours à un seul document en mémoire.
 #[derive(Debug)]
 pub struct Editor {
-    documents: SlotMap<DocumentId, Document>,
+    pub(crate) documents: SlotMap<DocumentId, Document>,
     active: Option<DocumentId>,
     workspace: Workspace,
     /// Document affiché par chaque panneau éditeur.

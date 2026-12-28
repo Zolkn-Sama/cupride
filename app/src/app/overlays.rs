@@ -73,6 +73,7 @@ impl App {
                     arguments,
                 } => self.run_plugin_command(&plugin, &command, &arguments),
                 UiRequest::Plugin(action) => self.plugin_action(action),
+                UiRequest::Package(action) => self.package_action(action),
                 UiRequest::Reveal(path) => {
                     self.reveal_in_plugins(&path);
                     for state in self.windows.values_mut() {

@@ -64,7 +64,7 @@ impl ClipboardAccess for PluginClipboard {
 
 /// Plugins de l'application.
 pub(crate) struct Plugins {
-    host: PluginHost,
+    pub(super) host: PluginHost,
     /// Événements du noyau, transmis aux plugins.
     events: Option<Receiver<Event>>,
     /// Texte des documents déjà copié pour les plugins, par révision.
@@ -256,13 +256,76 @@ impl App {
     }
 
     fn apply_plugin_bindings(&mut self) {
-        let issues = self
-            .editor
-            .set_plugin_bindings(self.plugins.bindings.clone());
+        self.apply_package_bindings();
+    }
+
+    /// Raccourcis par défaut des plugins, puis ceux des jeux de raccourcis installés ; ceux de
+    /// l'utilisateur les remplacent.
+    pub(super) fn apply_package_bindings(&mut self) {
+        let mut bindings = self.plugins.bindings.clone();
+        bindings.extend(self.packages.keymaps.iter().cloned());
+        let issues = self.editor.set_plugin_bindings(bindings);
         for issue in issues {
             self.editor
                 .notify(Level::Warning, format!("raccourci de plugin : {issue}"));
         }
+    }
+
+    /// Plugin installé par un paquet : installé dans l'hôte (chargé à son déclencheur), ses
+    /// commandes, raccourcis et panneaux enregistrés.
+    pub(super) fn load_package_plugin(&mut self, name: &str, dir: &std::path::Path) {
+        if !self.plugins.started {
+            self.editor.notify(
+                Level::Warning,
+                format!(
+                    "plugin « {name} » installé ; les plugins sont désactivés ([plugins] enabled)"
+                ),
+            );
+            return;
+        }
+        let manifest = match cupride_plugin_host::Manifest::load(dir) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                self.editor.notify(Level::Error, error);
+                return;
+            }
+        };
+        let commands = manifest.commands.clone();
+        let panels: Vec<(String, String, Vec<String>)> = manifest
+            .panels
+            .iter()
+            .map(|p| (p.name.clone(), p.title.clone(), p.keys.clone()))
+            .collect();
+        if let Err(error) = self.plugins.host.install(manifest) {
+            self.editor.notify(Level::Error, error.to_string());
+            return;
+        }
+        for command in &commands {
+            self.register_plugin_command(name, command);
+        }
+        for (panel, title, keys) in panels {
+            self.register_plugin_panel(name, &panel, &title);
+            let kind = format!("{name}.{panel}");
+            self.plugin_panels.borrow_mut().set_kind_keys(&kind, keys);
+        }
+        // Déclencheurs déjà passés (lancement, langages ouverts) : donnés de nouveau.
+        let documents = self.plugins.snapshot(&self.editor);
+        self.plugins.host.set_documents(documents);
+        self.plugins.host.trigger(&Trigger::Startup);
+        for language in self.plugins.languages.clone() {
+            self.plugins.host.trigger(&Trigger::Language(language));
+        }
+        self.apply_plugin_effects();
+    }
+
+    /// Plugin d'un paquet désinstallé ou remplacé : déchargé, ses commandes retirées.
+    pub(super) fn unload_package_plugin(&mut self, name: &str) {
+        self.plugins.host.unload(name);
+        self.editor.unregister_plugin_commands(name);
+        let prefix = format!("{name} ");
+        self.plugins
+            .bindings
+            .retain(|(_, line)| !line.starts_with(&prefix));
     }
 
     /// Après chaque commande : événements du noyau transmis aux plugins abonnés, plugins des

@@ -174,6 +174,14 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Dossiers de plugins en plus, par exemple un plugin en développement (rechargé à chaud).
 # paths = []
 
+[packages]
+# Registre des paquets (pkg install, pkg search) : adresse de l'index (fichiers bruts d'un dépôt
+# Git) ou dossier local.
+# registry = "https://raw.githubusercontent.com/Zolkn-Sama/cupride-registry/main"
+# Suggérer, à l'ouverture d'un projet, les paquets de langage de ses fichiers (jamais installés
+# sans vous).
+# suggestions = true
+
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
 # indent_style = "tabs"
@@ -434,6 +442,30 @@ impl Default for LspConfig {
     }
 }
 
+/// Adresse du registre de paquets officiel.
+pub const DEFAULT_REGISTRY: &str =
+    "https://raw.githubusercontent.com/Zolkn-Sama/cupride-registry/main";
+
+/// Section `[packages]` : gestionnaire de paquets.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct PackagesConfig {
+    /// Registre : adresse HTTPS de l'index (fichiers bruts d'un dépôt Git) ou dossier local.
+    pub registry: String,
+    /// Suggérer les paquets de langage des fichiers du projet (jamais installés sans
+    /// l'utilisateur).
+    pub suggestions: bool,
+}
+
+impl Default for PackagesConfig {
+    fn default() -> Self {
+        Self {
+            registry: DEFAULT_REGISTRY.to_owned(),
+            suggestions: true,
+        }
+    }
+}
+
 /// Section `[plugins]` : plugins.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -515,12 +547,18 @@ impl Config {
     /// de `[editor]`.
     pub fn indent_for(&self, language: Option<&str>) -> (crate::indent::IndentStyle, usize) {
         let specific = language.and_then(|l| self.languages.get(l));
+        // Réglage du paquet de langage, sous celui de l'utilisateur.
+        let packaged = language
+            .and_then(crate::language::package_language)
+            .and_then(|l| l.indent);
         (
             specific
                 .and_then(|l| l.indent_style)
+                .or(packaged.map(|p| p.0))
                 .unwrap_or(self.editor.indent_style),
             specific
                 .and_then(|l| l.indent_width)
+                .or(packaged.map(|p| p.1))
                 .unwrap_or(self.editor.indent_width),
         )
     }
@@ -643,6 +681,8 @@ pub struct Config {
     pub terminal: TerminalConfig,
     /// Section `[plugins]`.
     pub plugins: PluginsConfig,
+    /// Section `[packages]`.
+    pub packages: PackagesConfig,
     /// Sections `[languages.<Nom>]`, par nom de langage.
     pub languages: BTreeMap<String, LanguageConfig>,
     /// Section `[keys]` : touches → ligne de commande (vide pour retirer un raccourci).
@@ -650,7 +690,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 14] = [
+const KNOWN_KEYS: [(&str, &[&str]); 15] = [
     (
         "editor",
         &[
@@ -690,6 +730,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 14] = [
     ("lsp", &["enabled", "trace"]),
     ("terminal", &["shell", "shell_args", "scrollback"]),
     ("plugins", &["enabled", "paths"]),
+    ("packages", &["registry", "suggestions"]),
     ("keys", &[]),
 ];
 

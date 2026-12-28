@@ -150,8 +150,14 @@ pub fn spec_for(config: &Config, language: &str) -> Option<ServerSpec> {
         return None;
     }
     let known = KNOWN.iter().find(|k| k.0 == language);
+    // Serveur du paquet de langage, sous la configuration de l'utilisateur.
+    let packaged = crate::language::package_language(language).and_then(|l| l.server);
     let (command, mut args) = match specific.and_then(|l| l.lsp_command.clone()) {
         Some(command) => (command, Vec::new()),
+        None if packaged.is_some() => {
+            let (command, args, _) = packaged.clone()?;
+            (command, args)
+        }
         None => {
             let (_, _, command, _, _) = known?;
             let (first, rest) = command.split_first()?;
@@ -172,7 +178,9 @@ pub fn spec_for(config: &Config, language: &str) -> Option<ServerSpec> {
         root_markers: known
             .map(|k| k.3.iter().map(|m| (*m).to_owned()).collect())
             .unwrap_or_default(),
-        install: known.map(|k| k.4.to_owned()),
+        install: packaged
+            .and_then(|p| p.2)
+            .or_else(|| known.map(|k| k.4.to_owned())),
     })
 }
 

@@ -49,6 +49,15 @@ exceptions = [
     # MPL-2.0 : recherche floue de la palette et de l'ouverture rapide (le moteur de Helix).
     # Copyleft au niveau du fichier ; le code de la crate n'est pas modifié.
     { crate = "nucleo-matcher", allow = ["MPL-2.0"] },
+    # CDLA-Permissive-2.0 (licence de données permissive) : la liste des autorités de
+    # certification de Mozilla, pour les téléchargements HTTPS du registre de paquets.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    # MPL-2.0 : résolution des dépendances entre paquets (algorithme PubGrub). Copyleft au
+    # niveau du fichier ; le code de la crate n'est pas modifié.
+    { crate = "pubgrub", allow = ["MPL-2.0"] },
+    { crate = "version-ranges", allow = ["MPL-2.0"] },
+    # LGPL-3.0-or-later OR MPL-2.0 : utilisée sous MPL-2.0 (file de priorité de PubGrub).
+    { crate = "priority-queue", allow = ["MPL-2.0"] },
 ]
 
 # Les crates du workspace ne sont pas publiées : leur licence est vérifiée à part.

@@ -711,6 +711,25 @@ palette dès le lancement. Voir [l'API des plugins](plugins.md).
 | `plugin enable <nom>` | Le réactive : il sera chargé à son prochain déclencheur, y compris aux lancements suivants. |
 | `plugin reload <nom>` | Relit le manifeste et le composant du plugin (développement). |
 
+## `pkg` — paquets
+
+Plugins, langages, thèmes et jeux de raccourcis s'installent par paquets, depuis le registre
+(`[packages] registry`) ; voir [le format et le registre](packages.md). Les opérations se font en
+arrière-plan : l'IDE reste utilisable, et le résultat s'affiche en notification. Les paquets
+installés sont branchés aussitôt (commandes d'un plugin, thème, raccourcis).
+
+| Commande | Description |
+|---|---|
+| `pkg install <paquet…> [--yes]` | Installe des paquets (`java`, `java@^0.3`, `java@1.2.0`) et leurs dépendances. Les permissions demandées par un plugin sont affichées ; `--yes` les accepte et installe. |
+| `pkg update [paquet…] [--yes]` | Met à jour l'index, puis les paquets indiqués (tous sans nom) vers leurs versions compatibles les plus récentes. |
+| `pkg remove <paquet>` | Désinstalle un paquet, s'il n'est nécessaire à aucun autre, et les dépendances installées pour lui seul. |
+| `pkg rollback <paquet>` | Revient à la version précédente, gardée sur le disque. |
+| `pkg search [texte]` | Cherche dans le registre (nom, description, catégorie, mots-clés). |
+| `pkg list` | Paquets installés, et les mises à jour disponibles. |
+| `pkg info <paquet>` | Fiche : description, type, catégorie, licence, auteurs, dépendances, permissions, versions, version installée. |
+| `pkg suggest` | Paquets de langage suggérés pour les fichiers du projet ouvert (rien n'est installé). |
+| `pkg publish [dossier] [--key-id <id>] [--archives <adresse>]` | Prépare la publication d'un paquet (le projet ouvert par défaut) : vérification, empaquetage, signature, entrée d'index. Voir [packages.md](packages.md#publier-un-paquet). |
+
 ## `layout` — layouts nommés
 
 Un layout nommé garde une disposition complète — zones et proportions, onglets, fichiers,

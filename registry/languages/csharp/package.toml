@@ -1,0 +1,19 @@
+[package]
+name = "csharp"
+version = "0.1.0"
+kind = "language"
+description = "C# : coloration et structure (Tree-sitter), serveur csharp-ls, débogage netcoredbg"
+authors = ["CuprIDE"]
+license = "MIT"
+keywords = ["langage", "tree-sitter"]
+
+[language]
+name = "C#"
+extensions = ["cs"]
+grammar = "tree-sitter-c_sharp.wasm"
+queries = "queries"
+comment = "//"
+indent_style = "spaces"
+indent_width = 4
+lsp = { command = "csharp-ls", args = [], install = "dotnet tool install --global csharp-ls" }
+dap = { command = "netcoredbg", args = ["--interpreter=vscode"], install = "https://github.com/Samsung/netcoredbg" }
