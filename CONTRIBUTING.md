@@ -68,3 +68,17 @@ cargo deny check
   créée depuis la branche d'épic (par exemple `infra-01`).
 - Un commit par issue terminée, avec `Closes #<numéro>` dans le message pour fermer l'issue
   à l'arrivée sur `main`.
+
+## Publier une version
+
+1. Sur `main`, la version de `[workspace.package]` du `Cargo.toml` est celle à publier
+   (`X.Y.Z`), et la CI est verte.
+2. Créer et pousser le tag : `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Le workflow `Release` vérifie que le tag correspond à la version du `Cargo.toml`, compile le
+   binaire en profil release (LTO, une seule unité de génération de code, symboles retirés) pour
+   Windows x86_64, macOS x86_64 et aarch64, Linux x86_64 et aarch64, en fait des archives
+   (`.zip` sous Windows, `.tar.gz` ailleurs) avec les licences et le README, calcule leurs
+   empreintes SHA-256, et publie le tout dans une release GitHub, avec `SHA256SUMS`.
+
+Le workflow se lance aussi à la main (`workflow_dispatch`) ou quand il est modifié : il construit
+alors les archives, gardées en artefacts, sans rien publier.

@@ -1,0 +1,116 @@
+name: Release
+
+# Binaires de CuprIDE pour Windows, macOS (Intel et Apple Silicon) et Linux (x86_64 et
+# aarch64), avec leurs empreintes SHA-256.
+#
+# - Tag `vX.Y.Z` (égal à la version du Cargo.toml) : binaires construits, puis publiés dans une
+#   release GitHub.
+# - Lancement manuel, ou modification de ce fichier : binaires construits et gardés en
+#   artefacts, sans publication (vérification du workflow).
+on:
+  push:
+    # Tag : construction et publication (les chemins ne filtrent pas les tags).
+    tags: ["v*.*.*"]
+    # Branche : construction seulement, quand ce fichier change.
+    branches: ["**"]
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    name: Binaire (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$version" ]]; then
+            echo "::error::le tag ${GITHUB_REF#refs/tags/} ne correspond pas à la version $version du Cargo.toml"
+            exit 1
+          fi
+      - name: Cible
+        run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      # Profil release du Cargo.toml : LTO, une seule unité de génération de code, symboles
+      # retirés.
+      - name: Compilation
+        run: cargo build --release --locked --target ${{ matrix.target }} -p cupride-app
+      - name: Archive et empreinte
+        id: archive
+        run: |
+          name="cupride-${{ steps.version.outputs.version }}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          exe=cupride
+          [[ "${{ matrix.target }}" == *windows* ]] && exe=cupride.exe
+          cp "target/${{ matrix.target }}/release/$exe" "dist/$name/"
+          cp LICENSE LICENSE-MIT LICENSE-APACHE README.md "dist/$name/"
+          cd dist
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            archive="$name.zip"
+            7z a -tzip "$archive" "$name" > /dev/null
+          else
+            archive="$name.tar.gz"
+            tar -czf "$archive" "$name"
+          fi
+          if command -v sha256sum > /dev/null; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          cat "$archive.sha256"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cupride-${{ matrix.target }}
+          path: |
+            dist/${{ steps.archive.outputs.archive }}
+            dist/${{ steps.archive.outputs.archive }}.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Release GitHub
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Empreintes
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "CuprIDE ${TAG#v}" \
+            --notes "Binaires de CuprIDE ${TAG#v} pour Windows, macOS (Intel et Apple Silicon) et Linux (x86_64 et aarch64). Vérifier une archive : \`sha256sum -c SHA256SUMS --ignore-missing\`."
