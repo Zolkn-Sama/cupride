@@ -22,6 +22,8 @@ pub struct PackageLanguage {
     pub indent: Option<(crate::indent::IndentStyle, usize)>,
     /// Serveur de langage : commande, arguments, indication d'installation.
     pub server: Option<(String, Vec<String>, Option<String>)>,
+    /// Adaptateur de débogage : commande, arguments, indication d'installation.
+    pub debugger: Option<(String, Vec<String>, Option<String>)>,
 }
 
 /// Langages des paquets installés : le nom, gardé pour toute la durée du programme, et la

@@ -532,11 +532,37 @@ impl App {
         for panel in closed {
             self.plugins.host.panel_closed(panel.get());
         }
-        let opened = self.plugin_panels.borrow_mut().take_opened();
-        let activated = self.plugin_panels.borrow_mut().take_activated();
-        let keys = self.plugin_panels.borrow_mut().take_keys();
+        let mut opened = self.plugin_panels.borrow_mut().take_opened();
+        let mut activated = self.plugin_panels.borrow_mut().take_activated();
+        let mut keys = self.plugin_panels.borrow_mut().take_keys();
+        // Panneaux du débogueur : tenus par l'application, pas par un plugin.
+        let debug = |kind: &str| kind.starts_with(cupride_core::debug::PANEL_PREFIX);
+        let debug_opened = opened.iter().any(|(_, kind)| debug(kind));
+        opened.retain(|(_, kind)| !debug(kind));
+        let debug_activated: Vec<String> = activated
+            .iter()
+            .filter(|(_, kind, _)| debug(kind))
+            .map(|(_, _, value)| value.clone())
+            .collect();
+        activated.retain(|(_, kind, _)| !debug(kind));
+        let debug_keys: Vec<(String, Option<String>)> = keys
+            .iter()
+            .filter(|(_, kind, _, _)| debug(kind))
+            .map(|(_, _, key, value)| (key.clone(), value.clone()))
+            .collect();
+        keys.retain(|(_, kind, _, _)| !debug(kind));
+        let debug_events = debug_opened || !debug_activated.is_empty() || !debug_keys.is_empty();
+        if debug_opened {
+            self.refresh_debug_panels(true);
+        }
+        for value in debug_activated {
+            self.debug_panel_activated(&value);
+        }
+        for (key, value) in debug_keys {
+            self.debug_panel_key(&key, value.as_deref());
+        }
         if opened.is_empty() && activated.is_empty() && keys.is_empty() {
-            return false;
+            return debug_events;
         }
         let documents = self.plugins.snapshot(&self.editor);
         self.plugins.host.set_documents(documents);

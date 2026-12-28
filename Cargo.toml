@@ -10,6 +10,7 @@ members = [
     "crates/ipc",
     "crates/syntax",
     "crates/lsp",
+    "crates/dap",
     "crates/terminal",
     "crates/plugin-api",
     "crates/plugin-host",
@@ -43,6 +44,7 @@ cupride-ui = { path = "crates/ui" }
 cupride-ipc = { path = "crates/ipc" }
 cupride-syntax = { path = "crates/syntax" }
 cupride-lsp = { path = "crates/lsp" }
+cupride-dap = { path = "crates/dap" }
 cupride-terminal = { path = "crates/terminal" }
 cupride-plugin-api = { path = "crates/plugin-api" }
 cupride-plugin-host = { path = "crates/plugin-host" }

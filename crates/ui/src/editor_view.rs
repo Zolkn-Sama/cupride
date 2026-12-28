@@ -13,9 +13,9 @@ use cupride_core::syntax::Highlight;
 use cupride_core::text::Selections;
 use cupride_core::text::TextBuffer;
 use cupride_render::text::{Buffer, Metrics, Shaping, Wrap, cosmic_text};
-use cupride_render::{Frame, Layer, Quad, Rect, TextItem, TextSystem};
+use cupride_render::{Color, Frame, Layer, Quad, Rect, TextItem, TextSystem};
 
-use crate::gutter::{self, Gutter, GutterMarker, MARKER_LANE, NUMBER_GAP};
+use crate::gutter::{self, BreakpointMark, Gutter, GutterMarker, MARKER_LANE, NUMBER_GAP};
 use crate::label::attrs;
 use crate::scroll::Scroll;
 use crate::theme::{SyntaxColors, Theme};
@@ -250,6 +250,9 @@ pub struct EditorView {
     gutter: Gutter,
     /// Marqueurs de la gouttière.
     markers: Vec<GutterMarker>,
+    breakpoints: Vec<BreakpointMark>,
+    /// Ligne où le programme débogué est arrêté, et sa couleur.
+    execution_line: Option<(usize, Color)>,
     /// Occurrences de la recherche, triées : surlignées dans le texte.
     highlights: Arc<Vec<Range<usize>>>,
     /// Ligne du curseur principal, à la dernière préparation.
@@ -320,6 +323,8 @@ impl EditorView {
             preedit: None,
             gutter: Gutter::default(),
             markers: Vec::new(),
+            breakpoints: Vec::new(),
+            execution_line: None,
             highlights: Arc::default(),
             cursor_line: 0,
             lines: HashMap::new(),
@@ -1001,6 +1006,34 @@ impl EditorView {
         }
     }
 
+    /// Ligne où le programme débogué est arrêté (surlignée de `color`), ou aucune.
+    pub fn set_execution_line(&mut self, line: Option<(usize, Color)>) {
+        self.execution_line = line;
+    }
+
+    /// Remplace les points d'arrêt affichés dans la gouttière.
+    pub fn set_breakpoints(&mut self, breakpoints: Vec<BreakpointMark>) {
+        self.breakpoints = breakpoints;
+    }
+
+    /// Ligne dont la colonne des marqueurs est sous le point (`x`, `y`), hors marqueur de
+    /// pli : un clic y pose ou retire un point d'arrêt (sur les numéros, il place le curseur).
+    pub fn gutter_line_at(&self, x: f32, y: f32) -> Option<usize> {
+        let lane = self.marker_lane().min(self.gutter_width());
+        if !self.bounds.contains(x, y) || x >= self.bounds.x + lane {
+            return None;
+        }
+        if self.fold_line_at(x, y).is_some() {
+            return None;
+        }
+        let row =
+            (y - self.bounds.y - self.padding() + self.scroll_y()) / self.line_height().max(1.0);
+        if row < 0.0 || row as usize >= self.row_count() {
+            return None;
+        }
+        Some(self.line_of_row(row as usize))
+    }
+
     /// Remplace les marqueurs de la gouttière.
     pub fn set_markers(&mut self, markers: Vec<GutterMarker>) {
         self.markers = markers;
@@ -1222,6 +1255,24 @@ impl EditorView {
                 frame
                     .quads
                     .push(Quad::new(rect.intersect(&self.bounds), theme.current_line));
+            }
+        }
+
+        // Ligne où le programme débogué est arrêté : surlignée sur toute la largeur.
+        if let Some((line, color)) = self.execution_line {
+            for row in self.rows_of_line(line) {
+                if !self.visible.contains(&row) {
+                    continue;
+                }
+                let rect = Rect::new(
+                    self.bounds.x,
+                    self.line_top(row),
+                    self.bounds.width,
+                    line_height,
+                );
+                frame
+                    .quads
+                    .push(Quad::new(rect.intersect(&self.bounds), color));
             }
         }
 
@@ -1514,6 +1565,28 @@ impl EditorView {
             frame
                 .quads
                 .push(Quad::new(rect.intersect(&gutter), marker.color));
+        }
+        // Points d'arrêt : une pastille (croix épaisse arrondie aux coins), par-dessus.
+        for mark in self
+            .breakpoints
+            .iter()
+            .filter(|m| self.visible.contains(&self.first_row(m.line)))
+        {
+            let full = (lane * 0.75).round().max(4.0);
+            let size = if mark.filled {
+                full
+            } else {
+                (full * 0.6).round().max(3.0)
+            };
+            let cx = gutter.x + lane / 2.0;
+            let cy = self.line_top(self.first_row(mark.line)) + self.line_height() / 2.0;
+            let inset = (size * 0.25).round();
+            for (w, h) in [(size, size - 2.0 * inset), (size - 2.0 * inset, size)] {
+                let rect = Rect::new((cx - w / 2.0).round(), (cy - h / 2.0).round(), w, h);
+                frame
+                    .quads
+                    .push(Quad::new(rect.intersect(&gutter), mark.color));
+            }
         }
     }
 
@@ -2198,6 +2271,29 @@ mod tests {
             None,
             "accolade fermante : rien"
         );
+        // Ailleurs dans la colonne des marqueurs : un point d'arrêt ; sur les numéros : rien.
+        assert_eq!(view.gutter_line_at(1.0, view.line_top(1) + 1.0), Some(51));
+        assert_eq!(
+            view.gutter_line_at(1.0, view.line_top(2) + 1.0),
+            None,
+            "pli"
+        );
+        assert_eq!(
+            view.gutter_line_at(view.gutter_width() - 2.0, view.line_top(1) + 1.0),
+            None
+        );
+        view.set_breakpoints(vec![crate::gutter::BreakpointMark {
+            line: 51,
+            color: Theme::default().error,
+            filled: true,
+        }]);
+        let frame = view.frame(&Theme::default(), document, false);
+        assert!(
+            frame.layers[0]
+                .quads
+                .iter()
+                .any(|q| q.color == Theme::default().error)
+        );
         // Marqueur dans la gouttière, « … » dans le texte.
         let theme = Theme::default();
         let frame = view.frame(&theme, document, false);
@@ -2207,6 +2303,27 @@ mod tests {
                 .iter()
                 .any(|q| q.color == theme.accent)
         );
+    }
+
+    #[test]
+    fn ligne_d_execution_surlignee() {
+        let mut text = TextSystem::new();
+        let document = Document::from_text("a\nb\nc\n");
+        let mut view = EditorView::new(ViewSettings::default(), 1.0);
+        view.set_bounds(Rect::new(0.0, 0.0, 400.0, 200.0));
+        view.prepare(&mut text, &document);
+        let color = Color::rgba(200, 150, 0, 70);
+        let theme = Theme::default();
+        let count = |view: &EditorView| {
+            view.frame(&theme, &document, false).layers[0]
+                .quads
+                .iter()
+                .filter(|q| q.color == color)
+                .count()
+        };
+        assert_eq!(count(&view), 0);
+        view.set_execution_line(Some((1, color)));
+        assert_eq!(count(&view), 1);
     }
 
     #[test]

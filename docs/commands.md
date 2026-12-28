@@ -751,15 +751,44 @@ layout save "revue de code"
 layout load écriture
 ```
 
-## `pkg` — paquets
+## `debug` — débogage
 
-| Commande | Description | Issue |
-|---|---|---|
-| `pkg install <paquet>` | Installe un paquet et ses dépendances | PKG |
-| `pkg remove <paquet>` | Désinstalle un paquet | PKG |
-| `pkg update [paquet]` | Met à jour un paquet, ou tous | PKG |
-| `pkg search <texte>` | Cherche dans le registre | PKG |
-| `pkg list` | Liste les paquets installés | PKG |
-| `pkg info <paquet>` | Affiche le détail d'un paquet | PKG |
-| `pkg rollback <paquet>` | Revient à la version précédente | PKG |
-| `pkg publish` | Vérifie, empaquette et signe un paquet pour le registre | PKG |
+Le débogage passe par un adaptateur DAP (Debug Adapter Protocol), qui sait déboguer un langage :
+`lldb-dap` (C, C++, Rust), `debugpy` (Python), `dlv` (Go), `netcoredbg` (C#)… Les configurations
+du projet sont dans `.cupride/debug.toml` ; voir [le débogage](debug.md).
+
+| Commande | Description |
+|---|---|
+| `debug start [nom]` | Lance la configuration `nom` du projet (la première sans nom). |
+| `debug attach <pid> [--adapter <programme>]` | Se rattache au processus `pid`, avec l'adaptateur du langage du fichier actif ou celui indiqué. |
+| `debug stop` (`Maj+F5`) | Termine la session : le programme lancé est arrêté ; celui auquel on s'est rattaché continue. |
+| `debug continue` (`F5`) | Continue jusqu'au prochain arrêt ; sans session, lance la première configuration. |
+| `debug pause` (`F6`) | Met le programme en pause. |
+| `debug next` (`F10`) | Ligne suivante, sans entrer dans les appels. |
+| `debug step-in` (`F11`) | Entre dans l'appel de la ligne. |
+| `debug step-out` (`Maj+F11`) | Sort de la fonction en cours. |
+| `debug restart` (`Mod+Maj+F5`) | Relance la session : par l'adaptateur s'il sait le faire, sinon arrêt puis relance de la configuration ; sans session, relance la dernière. |
+| `debug eval <expression…>` | Évalue l'expression dans le cadre choisi ; le résultat va à la console de débogage. |
+| `debug watch <expression…>` | Surveille l'expression : réévaluée à chaque arrêt (panneau Surveillance). |
+| `debug unwatch <n>` | Ne surveille plus l'expression n° `n` (à partir de 1). |
+| `debug frame <n>` | Choisit le cadre `n` de la pile (0 : en haut) : ses variables, sa ligne. |
+| `debug panels` | Affiche les panneaux : variables, surveillance, pile (à côté de l'explorateur), console (en bas). |
+| `debug clear` | Vide la console de débogage. |
+| `debug list` | Configurations du projet. |
+| `debug init` | Crée `.cupride/debug.toml` (modèle commenté) s'il n'existe pas, et l'ouvre. |
+
+## `breakpoint` — points d'arrêt
+
+Les commandes visent la ligne du curseur du fichier actif, ou `--line N` (à partir de 1). Un clic
+dans la colonne des marqueurs de la gouttière (hors marqueur de pli) ou `F9` pose ou retire un
+point d'arrêt.
+
+| Commande | Description |
+|---|---|
+| `breakpoint toggle [--line N]` | Pose un point d'arrêt, ou retire celui qui est là. |
+| `breakpoint condition [--line N] [expression…]` | Ne s'arrête que si l'expression est vraie (`x > 3`) ; sans expression, la condition est retirée. |
+| `breakpoint hit [--line N] [compte]` | Ne s'arrête qu'au passage indiqué (`3`, `>= 10`… selon l'adaptateur). |
+| `breakpoint log [--line N] [message…]` | Point de journalisation : écrit le message dans la console, `{expression}` remplacée, sans arrêter. |
+| `breakpoint disable [--line N]`, `breakpoint enable [--line N]` | Désactive le point d'arrêt sans le retirer, ou le réactive. |
+| `breakpoint clear [--all]` | Retire les points d'arrêt du fichier actif, ou de tous. |
+| `breakpoint list` | Tous les points d'arrêt, avec leur état pendant une session (✓ posé, ou la raison du refus). |

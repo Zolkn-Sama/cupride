@@ -136,7 +136,7 @@ mod tests {
         let mut e = Editor::new();
         let text = output(&mut e, "keys describe mod+z");
         assert!(text.ends_with(": edit undo"), "{text}");
-        assert!(output(&mut e, "keys describe f11").ends_with("aucun raccourci"));
+        assert!(output(&mut e, "keys describe f19").ends_with("aucun raccourci"));
         assert!(e.execute("keys describe ctrl+banane").is_err());
     }
 }

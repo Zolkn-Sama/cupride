@@ -42,6 +42,7 @@ use winit::monitor::MonitorHandle;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
+mod debug;
 mod find;
 mod hover;
 mod overlays;
@@ -237,6 +238,8 @@ pub(crate) struct App {
     plugins: plugins::Plugins,
     /// Contenu des panneaux des plugins, partagé par les vues de toutes les fenêtres.
     plugin_panels: cupride_ui::SharedPluginPanels,
+    /// Ce que montrent les panneaux du débogueur : génération du débogueur, panneaux.
+    debug_panels_shown: Option<(u64, Vec<PanelId>)>,
     /// Paquets installés et opérations en cours.
     packages: packages::Packages,
 }
@@ -254,6 +257,13 @@ impl App {
             .lsp_mut()
             .set_waker(cupride_core::lsp::Waker::new(move || {
                 let _ = lsp_waker.send_event(AppEvent::Lsp);
+            }));
+        // Les messages de l'adaptateur de débogage réveillent la boucle.
+        let debug_waker = proxy.clone();
+        editor
+            .debugger_mut()
+            .set_waker(cupride_core::debug::Waker::new(move || {
+                let _ = debug_waker.send_event(AppEvent::Debug);
             }));
         // Les opérations sur les paquets, faites dans un thread, réveillent la boucle.
         let packages_proxy = proxy.clone();
@@ -372,6 +382,7 @@ impl App {
             task_panels: HashMap::new(),
             plugins: plugins::Plugins::new(),
             plugin_panels: cupride_ui::PluginPanels::shared(),
+            debug_panels_shown: None,
             packages: packages::Packages::new(Some(packages_proxy)),
         }
     }
@@ -789,6 +800,12 @@ impl App {
         // Clic sur le marqueur ou le « … » d'un pli : il est basculé.
         if let Some(line) = view.fold_line_at(x, y) {
             let line = format!("fold toggle --line {}", line + 1);
+            self.execute(&line, now);
+            return;
+        }
+        // Clic ailleurs dans la gouttière : point d'arrêt posé ou retiré.
+        if let Some(line) = view.gutter_line_at(x, y) {
+            let line = format!("breakpoint toggle --line {}", line + 1);
             self.execute(&line, now);
             return;
         }
@@ -1785,6 +1802,10 @@ impl App {
         if self.pump_plugin_panels() {
             self.request_redraw();
         }
+        // État du débogueur changé par une commande (point d'arrêt, expression surveillée…).
+        if self.refresh_debug_panels(false) {
+            self.request_redraw();
+        }
     }
 }
 
@@ -1815,6 +1836,14 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Remote => self.remote_requests(event_loop),
             AppEvent::SearchDone => self.search_done(),
             AppEvent::ProjectResults => self.project_results(),
+            AppEvent::Debug => {
+                if self.editor.poll_debug() {
+                    self.after_any_command(Instant::now());
+                    self.refresh_debug_panels(false);
+                    self.refresh_tooltip();
+                    self.redraw_all();
+                }
+            }
             AppEvent::Lsp => {
                 if self.editor.poll_lsp() {
                     self.after_any_command(Instant::now());
@@ -1860,6 +1889,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.refresh_monitors(event_loop, true);
         self.sync_windows(event_loop);
         // Manifestes seulement : les plugins sont chargés à leur premier déclencheur.
+        self.register_debug_panels();
         self.start_plugins();
         self.load_installed_packages(&[]);
         self.refresh_packages();

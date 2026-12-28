@@ -720,6 +720,10 @@ fn language_files(
                 .lsp
                 .as_ref()
                 .map(|l| (l.command.clone(), l.args.clone(), l.install.clone())),
+            debugger: section
+                .dap
+                .as_ref()
+                .map(|d| (d.command.clone(), d.args.clone(), d.install.clone())),
         },
         grammar: section.grammar.as_ref().map(|g| package.dir.join(g)),
         queries: Some(

@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+cupride-dap.workspace = true
 cupride-layout.workspace = true
 cupride-lsp.workspace = true
 cupride-syntax.workspace = true

@@ -30,6 +30,17 @@ pub struct GutterMarker {
     pub color: Color,
 }
 
+/// Point d'arrêt affiché dans la gouttière : une pastille devant la ligne.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BreakpointMark {
+    /// Ligne.
+    pub line: usize,
+    /// Couleur.
+    pub color: Color,
+    /// Pastille pleine (posé) ou réduite (désactivé, ou pas encore posé par l'adaptateur).
+    pub filled: bool,
+}
+
 /// Texte affiché pour la ligne `line` (à partir de 0), le curseur étant sur `cursor_line`.
 pub(crate) fn label(line: usize, cursor_line: usize, mode: LineNumbers) -> Option<String> {
     match mode {

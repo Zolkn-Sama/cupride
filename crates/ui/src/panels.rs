@@ -226,6 +226,57 @@ impl PanelView for EditorView {
                     .collect();
             }
             self.set_markers(markers);
+            // Points d'arrêt : pleins s'ils sont posés (ou sans session), réduits s'ils sont
+            // désactivés ou refusés par l'adaptateur.
+            let debugger = cx.editor.debugger();
+            let breakpoints = document
+                .path()
+                .map(|path| {
+                    debugger
+                        .breakpoints()
+                        .for_path(path)
+                        .iter()
+                        .map(|b| {
+                            let verified = debugger
+                                .breakpoint_status(path, b.line)
+                                .is_none_or(|s| s.verified);
+                            let color = if !b.enabled || !verified {
+                                cx.theme.muted
+                            } else if b.log_message.is_some() {
+                                cx.theme.info
+                            } else if b.condition.is_some() || b.hit_condition.is_some() {
+                                cx.theme.warning
+                            } else {
+                                cx.theme.error
+                            };
+                            crate::gutter::BreakpointMark {
+                                line: b.line,
+                                color,
+                                filled: b.enabled && verified,
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.set_breakpoints(breakpoints);
+            // Ligne où le programme est arrêté : celle du cadre choisi, plus discrète pour un
+            // appelant.
+            let execution = debugger
+                .execution_point()
+                .filter(|(path, _, _)| document.path() == Some(*path))
+                .map(|(_, line, top)| {
+                    let base = if top { cx.theme.warning } else { cx.theme.info };
+                    (
+                        line,
+                        cupride_render::Color::rgba(
+                            base.r,
+                            base.g,
+                            base.b,
+                            if top { 70 } else { 45 },
+                        ),
+                    )
+                });
+            self.set_execution_line(execution);
             EditorView::prepare(self, text, document);
         }
     }
