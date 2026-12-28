@@ -67,6 +67,8 @@ pub struct Editor {
     pub(crate) plugin_bindings: Vec<(String, String)>,
     /// Groupes de commandes qui appartiennent à des plugins.
     pub(crate) plugin_groups: std::collections::BTreeSet<String>,
+    /// Éléments de la barre d'état des plugins (`<plugin>.<id>` → texte).
+    pub(crate) plugin_status: BTreeMap<String, String>,
     config: Config,
     config_path: Option<PathBuf>,
     /// Dossier des données (sessions, layouts, historique des commandes).
@@ -199,6 +201,7 @@ impl Editor {
             keymap: Keymap::new(),
             plugin_bindings: Vec::new(),
             plugin_groups: std::collections::BTreeSet::new(),
+            plugin_status: BTreeMap::new(),
             config: Config::default(),
             config_path: None,
             data_dir: None,

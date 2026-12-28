@@ -124,6 +124,20 @@ impl Editor {
         Ok(())
     }
 
+    /// Texte de l'élément `<plugin>.<id>` de la barre d'état ; vide : retiré.
+    pub fn set_plugin_status(&mut self, name: &str, text: &str) {
+        if text.is_empty() {
+            self.plugin_status.remove(name);
+        } else {
+            self.plugin_status.insert(name.to_owned(), text.to_owned());
+        }
+    }
+
+    /// Texte de l'élément `<plugin>.<id>` de la barre d'état.
+    pub fn plugin_status(&self, name: &str) -> Option<&str> {
+        self.plugin_status.get(name).map(String::as_str)
+    }
+
     /// Retire toutes les commandes du plugin `plugin`.
     pub fn unregister_plugin_commands(&mut self, plugin: &str) {
         let names: Vec<String> = self

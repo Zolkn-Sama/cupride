@@ -149,6 +149,21 @@ Gestion : `plugin list` (état, temps de chargement, mémoire), `plugin permissi
 `plugin grant <nom>`, `plugin revoke <nom> <permission>`, `plugin enable <nom>`,
 `plugin disable <nom>`, `plugin reload <nom>`.
 
+## Panneaux et barre d'état
+
+Un type de panneau déclaré (`[[panel]]`, ou `panels.register` à l'activation) devient le type
+`<plugin>.<nom>` : `panel open <plugin>.<nom>` l'ouvre, en onglet ou dans une zone, dans n'importe
+quelle fenêtre ; il est gardé dans la session et restauré au lancement. À son ouverture, le plugin
+est chargé s'il ne l'est pas, puis reçoit `panel-opened` et remplit le panneau avec
+`panels.set-content` : des lignes de morceaux de texte (couleur du thème, gras, italique), avec un
+retrait, et une valeur pour les lignes sélectionnables. Flèches, Page précédente/suivante, Début,
+Fin pour choisir ; Entrée, Espace ou double clic transmettent la valeur à `panel-activated`. Le
+contenu est partagé par toutes les fenêtres : un panneau déplacé garde son contenu. Un plugin ne
+peut remplir que ses propres panneaux ouverts.
+
+`ui.set-status("etat", "…")` place l'élément `<plugin>.etat` de la barre d'état ; l'utilisateur
+l'affiche en l'ajoutant à `[status_bar] left` ou `right` (`"bonjour.etat"`).
+
 ## Ce que l'hôte fournit
 
 | Interface | Rôle | Permission |

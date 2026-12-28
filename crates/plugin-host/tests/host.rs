@@ -21,6 +21,7 @@ fn plugin_actif_notification_et_commande() {
                       i32.const 44 i32.const 4 i32.store
                       i32.const 32",
         data: r#"(data (i32.const 1024) "bonjour") (data (i32.const 1040) "fait")"#,
+        ..Guest::default()
     });
     let name = host
         .load_bytes(manifest("bonjour", "0.1.0"), &bytes)
@@ -192,4 +193,39 @@ fn acces_sans_permission_refuse() {
         }]
     );
     assert_eq!(host.state("curieux"), Some(&PluginState::Active));
+}
+
+#[test]
+fn panneaux_ouverts_seulement() {
+    let mut host = host();
+    // À l'ouverture : titre du panneau ouvert, puis tentative sur le panneau 9 (pas à lui).
+    let bytes = component(&Guest {
+        imports: &format!(
+            "{NOTIFY} (import \"cm32p2|cupride:plugin/panels@0.1\" \"set-title\" (func $title (param i64 i32 i32 i32)))"
+        ),
+        panel_opened: "(call $title (local.get 0) (i32.const 1024) (i32.const 7) (i32.const 64))
+                       (call $title (i64.const 9) (i32.const 1024) (i32.const 7) (i32.const 64))
+                       (if (i32.load8_u (i32.const 64))
+                         (then (call $notify (i32.const 1) (i32.const 1040) (i32.const 6))))",
+        data: r#"(data (i32.const 1024) "Aperçu") (data (i32.const 1040) "refuse")"#,
+        ..Guest::default()
+    });
+    host.load_bytes(manifest("vue", "0.1.0"), &bytes).unwrap();
+    host.take_effects();
+    host.panel_opened("vue", 5, "apercu").unwrap();
+    assert_eq!(
+        host.take_effects(),
+        [
+            Effect::PanelTitle {
+                plugin: "vue".to_owned(),
+                panel: 5,
+                title: "Aperçu".to_owned(),
+            },
+            Effect::Notify {
+                plugin: "vue".to_owned(),
+                level: NoticeLevel::Warning,
+                message: "refuse".to_owned(),
+            },
+        ]
+    );
 }

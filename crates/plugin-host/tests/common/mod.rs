@@ -20,6 +20,8 @@ pub struct Guest<'a> {
     pub activate: &'a str,
     /// `run-command(nom ptr, nom len, args ptr, args len) -> retptr`.
     pub run_command: &'a str,
+    /// `panel-opened(panel i64, kind ptr, kind len)` ; par défaut : rien.
+    pub panel_opened: &'a str,
     /// Données (`(data …)`).
     pub data: &'a str,
 }
@@ -68,7 +70,7 @@ pub fn component_in(guest: &Guest<'_>, extra: Option<(&str, &str)>) -> Vec<u8> {
   (func (export "{GUEST}|run-command_post") (param i32))
   (func (export "{GUEST}|on-event") (param i32 i64 i64))
   (func (export "{GUEST}|on-event_post"))
-  (func (export "{GUEST}|panel-opened") (param i64 i32 i32))
+  (func (export "{GUEST}|panel-opened") (param i64 i32 i32) {panel_opened})
   (func (export "{GUEST}|panel-opened_post"))
   (func (export "{GUEST}|panel-activated") (param i64 i32 i32))
   (func (export "{GUEST}|panel-activated_post"))
@@ -77,6 +79,7 @@ pub fn component_in(guest: &Guest<'_>, extra: Option<(&str, &str)>) -> Vec<u8> {
   {data}
 )"#,
         imports = guest.imports,
+        panel_opened = guest.panel_opened,
         data = guest.data,
     );
     let mut module = wat::parse_str(&wat).expect("WAT valide");

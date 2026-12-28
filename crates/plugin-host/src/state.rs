@@ -115,6 +115,24 @@ pub enum Effect {
         /// Titre des onglets.
         title: String,
     },
+    /// Nouveau contenu d'un panneau du plugin.
+    PanelContent {
+        /// Plugin.
+        plugin: String,
+        /// Panneau.
+        panel: u64,
+        /// Lignes.
+        lines: Vec<PanelLine>,
+    },
+    /// Nouveau titre d'un panneau du plugin.
+    PanelTitle {
+        /// Plugin.
+        plugin: String,
+        /// Panneau.
+        panel: u64,
+        /// Titre.
+        title: String,
+    },
     /// Élément `<plugin>.<id>` de la barre d'état (texte vide : retiré).
     Status {
         /// Plugin.
@@ -169,6 +187,8 @@ pub(crate) struct HostState {
     /// Dossier du projet : base des chemins relatifs.
     pub(crate) project: Option<PathBuf>,
     pub(crate) clipboard: Option<SharedClipboard>,
+    /// Panneaux du plugin ouverts dans l'IDE : seuls ceux-là peuvent être remplis.
+    pub(crate) panels: std::collections::BTreeSet<u64>,
 }
 
 /// Limite la mémoire d'un plugin et compte celle qu'il utilise.
@@ -236,6 +256,50 @@ pub trait ClipboardAccess: Send {
 
 /// Presse-papiers partagé par les plugins.
 pub type SharedClipboard = Arc<Mutex<Box<dyn ClipboardAccess>>>;
+
+/// Lignes au plus dans un panneau de plugin.
+const MAX_PANEL_LINES: usize = 100_000;
+
+/// Couleur d'un morceau de texte : un rôle du thème.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Texte.
+    Foreground,
+    /// Texte secondaire.
+    Muted,
+    /// Accent.
+    Accent,
+    /// Information.
+    Info,
+    /// Avertissement.
+    Warning,
+    /// Erreur.
+    Error,
+}
+
+/// Morceau de texte d'une ligne de panneau.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelSpan {
+    /// Texte.
+    pub text: String,
+    /// Couleur ; `None` : celle du texte.
+    pub color: Option<Role>,
+    /// Gras.
+    pub bold: bool,
+    /// Italique.
+    pub italic: bool,
+}
+
+/// Ligne d'un panneau de plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelLine {
+    /// Morceaux.
+    pub spans: Vec<PanelSpan>,
+    /// Valeur rendue au plugin quand la ligne est choisie ; `None` : pas sélectionnable.
+    pub value: Option<String>,
+    /// Retrait, en niveaux.
+    pub indent: u32,
+}
 
 /// Taille maximale d'un fichier lu par un plugin.
 const MAX_FILE: u64 = 16 << 20;
@@ -434,12 +498,59 @@ impl panels::Host for HostState {
         Ok(())
     }
 
-    fn set_content(&mut self, panel: u64, _lines: Vec<panels::Line>) -> Result<(), Error> {
-        Err(Error::NotFound(format!("panneau {panel}")))
+    fn set_content(&mut self, panel: u64, lines: Vec<panels::Line>) -> Result<(), Error> {
+        if !self.panels.contains(&panel) {
+            return Err(Error::NotFound(format!("panneau {panel}")));
+        }
+        if lines.len() > MAX_PANEL_LINES {
+            return Err(Error::Invalid(format!(
+                "trop de lignes ({}, au plus {MAX_PANEL_LINES})",
+                lines.len()
+            )));
+        }
+        let role = |c: types::ThemeColor| match c {
+            types::ThemeColor::Foreground => Role::Foreground,
+            types::ThemeColor::Muted => Role::Muted,
+            types::ThemeColor::Accent => Role::Accent,
+            types::ThemeColor::Info => Role::Info,
+            types::ThemeColor::Warning => Role::Warning,
+            types::ThemeColor::Error => Role::Error,
+        };
+        let lines = lines
+            .into_iter()
+            .map(|line| PanelLine {
+                spans: line
+                    .spans
+                    .into_iter()
+                    .map(|s| PanelSpan {
+                        text: s.text,
+                        color: s.color.map(role),
+                        bold: s.bold,
+                        italic: s.italic,
+                    })
+                    .collect(),
+                value: line.value,
+                indent: line.indent.min(64),
+            })
+            .collect();
+        self.effects.push(Effect::PanelContent {
+            plugin: self.plugin.clone(),
+            panel,
+            lines,
+        });
+        Ok(())
     }
 
-    fn set_title(&mut self, panel: u64, _title: String) -> Result<(), Error> {
-        Err(Error::NotFound(format!("panneau {panel}")))
+    fn set_title(&mut self, panel: u64, title: String) -> Result<(), Error> {
+        if !self.panels.contains(&panel) {
+            return Err(Error::NotFound(format!("panneau {panel}")));
+        }
+        self.effects.push(Effect::PanelTitle {
+            plugin: self.plugin.clone(),
+            panel,
+            title,
+        });
+        Ok(())
     }
 }
 

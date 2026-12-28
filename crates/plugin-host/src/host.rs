@@ -465,6 +465,7 @@ impl PluginHost {
                 permissions,
                 project: self.vars.project.clone(),
                 clipboard: self.clipboard.clone(),
+                panels: std::collections::BTreeSet::new(),
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -602,6 +603,49 @@ impl PluginHost {
             let _ = self.call(&name, limit, |store, guest| {
                 guest.call_on_event(store, event)
             });
+        }
+    }
+
+    /// Un panneau `kind` du plugin s'ouvre dans l'IDE (ou change de taille) : le plugin est
+    /// chargé s'il ne l'est pas, puis peut le remplir.
+    pub fn panel_opened(&mut self, plugin: &str, panel: u64, kind: &str) -> Result<(), CallError> {
+        if self.state(plugin) == Some(&PluginState::Installed)
+            && let Err(error) = self.activate(plugin)
+        {
+            self.disable(plugin, error.to_string());
+        }
+        if let Some(Plugin {
+            instance: Some((store, _)),
+            ..
+        }) = self.plugins.get_mut(plugin)
+        {
+            store.data_mut().panels.insert(panel);
+        }
+        let limit = self.limits.call;
+        self.call(plugin, limit, |store, guest| {
+            guest.call_panel_opened(store, panel, kind)
+        })
+    }
+
+    /// Ligne choisie dans un panneau du plugin : sa valeur.
+    pub fn panel_activated(
+        &mut self,
+        plugin: &str,
+        panel: u64,
+        value: &str,
+    ) -> Result<(), CallError> {
+        let limit = self.limits.call;
+        self.call(plugin, limit, |store, guest| {
+            guest.call_panel_activated(store, panel, value)
+        })
+    }
+
+    /// Le panneau a été fermé : le plugin ne peut plus le remplir.
+    pub fn panel_closed(&mut self, panel: u64) {
+        for plugin in self.plugins.values_mut() {
+            if let Some((store, _)) = &mut plugin.instance {
+                store.data_mut().panels.remove(&panel);
+            }
         }
     }
 

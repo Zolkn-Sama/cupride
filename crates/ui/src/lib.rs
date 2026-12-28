@@ -53,6 +53,7 @@ mod markdown;
 mod mouse;
 mod panels;
 mod picker;
+mod plugin_panel;
 mod scroll;
 mod search_view;
 mod status_bar;
@@ -79,10 +80,13 @@ pub use locations_view::{LocationsView, severity_color};
 pub use markdown::markdown_lines;
 pub use mouse::{ClickCounter, ClickModifiers, MULTI_CLICK_DELAY, MouseSelection};
 pub use panels::{
-    PanelContext, PanelView, PanelViews, Tab, ViewAction, ViewFactory, ViewRegistry, Zone,
-    panel_title,
+    FallbackFactory, PanelContext, PanelView, PanelViews, Tab, ViewAction, ViewFactory,
+    ViewRegistry, Zone, panel_title,
 };
 pub use picker::{MAX_ROWS, Picker, PickerItem};
+pub use plugin_panel::{
+    PanelColor, PanelLine, PanelSpan, PluginPanelView, PluginPanels, SharedPluginPanels,
+};
 pub use search_view::{ResultRow, SearchResultsView, result_rows};
 pub use status_bar::{StatusBar, StatusContext, StatusElement, StatusElements};
 pub use style::Style;
