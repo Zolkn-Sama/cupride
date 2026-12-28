@@ -1,0 +1,427 @@
+//! Plugins : découverts au lancement (manifestes seulement), chargés à leur premier
+//! déclencheur, appelés pour leurs commandes et les événements de l'IDE ; leurs effets sont
+//! appliqués après chaque appel.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+
+use cupride_core::clipboard::{Clipboard, ClipboardKind};
+use cupride_core::events::Event;
+use cupride_core::notifications::Level;
+use cupride_core::plugins::PluginCommandDecl;
+use cupride_core::{DocumentId, Editor, PluginAction};
+use cupride_plugin_host::{
+    ClipboardAccess, DocumentSnapshot, Documents, Effect, Grants, Limits, NoticeLevel, PathVars,
+    Permission, PluginCommand, PluginEvent, PluginHost, PluginState, Trigger,
+};
+
+use super::App;
+
+/// Fichier des permissions accordées, dans le dossier `plugins/` des données.
+const GRANTS_FILE: &str = "grants.toml";
+
+/// Presse-papiers du système prêté aux plugins.
+struct PluginClipboard(Box<dyn Clipboard>);
+
+impl ClipboardAccess for PluginClipboard {
+    fn read(&mut self) -> Option<String> {
+        self.0.get(ClipboardKind::Standard)
+    }
+
+    fn write(&mut self, text: String) -> Result<(), String> {
+        self.0.set(ClipboardKind::Standard, text)
+    }
+}
+
+/// Plugins de l'application.
+pub(crate) struct Plugins {
+    host: PluginHost,
+    /// Événements du noyau, transmis aux plugins.
+    events: Option<Receiver<Event>>,
+    /// Texte des documents déjà copié pour les plugins, par révision.
+    texts: HashMap<DocumentId, (u64, Arc<str>)>,
+    /// Langages déjà vus : leur déclencheur a été donné.
+    languages: BTreeSet<String>,
+    /// Raccourcis par défaut des plugins.
+    bindings: Vec<(String, String)>,
+    grants_path: Option<PathBuf>,
+    started: bool,
+}
+
+impl std::fmt::Debug for Plugins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Plugins")
+            .field("host", &self.host)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Plugins {
+    pub(crate) fn new() -> Self {
+        Self {
+            host: PluginHost::new(Limits::default()),
+            events: None,
+            texts: HashMap::new(),
+            languages: BTreeSet::new(),
+            bindings: Vec::new(),
+            grants_path: None,
+            started: false,
+        }
+    }
+
+    /// Instantané des documents ouverts ; le texte n'est recopié que s'il a changé.
+    fn snapshot(&mut self, editor: &Editor) -> Documents {
+        let mut documents = Vec::new();
+        let mut seen = BTreeSet::new();
+        for (id, document) in editor.documents() {
+            seen.insert(id);
+            let revision = document.revision();
+            let text = match self.texts.get(&id) {
+                Some((r, text)) if *r == revision => Arc::clone(text),
+                _ => {
+                    let text: Arc<str> = Arc::from(document.buffer().to_string());
+                    self.texts.insert(id, (revision, Arc::clone(&text)));
+                    text
+                }
+            };
+            documents.push(DocumentSnapshot {
+                id: Editor::document_raw_id(id),
+                path: document.path().map(|p| p.to_string_lossy().into_owned()),
+                name: document.display_name(),
+                language: document.language().map(ToOwned::to_owned),
+                modified: document.is_modified(),
+                revision,
+                text,
+                selections: editor.plugin_selections(id),
+            });
+        }
+        self.texts.retain(|id, _| seen.contains(id));
+        Documents {
+            documents,
+            active: editor.active_id().map(Editor::document_raw_id),
+        }
+    }
+}
+
+/// Commande du noyau pour une commande de plugin.
+fn decl(command: &PluginCommand) -> PluginCommandDecl {
+    PluginCommandDecl {
+        name: command.name.clone(),
+        description: command.description.clone(),
+        arguments: command.arguments.clone(),
+        default_keys: command.default_keys.clone(),
+    }
+}
+
+impl App {
+    /// Découvre les plugins installés (manifestes seulement), enregistre leurs commandes et
+    /// leurs raccourcis, puis charge ceux qui se déclenchent au lancement.
+    pub(super) fn start_plugins(&mut self) {
+        if self.plugins.started || !self.editor.config().plugins.enabled {
+            return;
+        }
+        self.plugins.started = true;
+        let data = self.editor.data_dir().map(|d| d.join("plugins"));
+        self.plugins.grants_path = data.as_ref().map(|d| d.join(GRANTS_FILE));
+        if let Some(path) = &self.plugins.grants_path {
+            match Grants::load(path) {
+                Ok(grants) => self.plugins.host.set_grants(grants),
+                Err(error) => {
+                    self.editor.notify(Level::Warning, error);
+                }
+            }
+        }
+        self.plugins.host.set_path_vars(PathVars {
+            project: self.editor.project().map(ToOwned::to_owned),
+            config: self
+                .editor
+                .config_path()
+                .and_then(|p| p.parent())
+                .map(ToOwned::to_owned),
+            home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(PathBuf::from),
+            plugin: None,
+        });
+        let clipboard: Box<dyn ClipboardAccess> = Box::new(PluginClipboard(
+            crate::clipboard::SystemClipboard::new_or_memory(),
+        ));
+        self.plugins
+            .host
+            .set_clipboard(Arc::new(Mutex::new(clipboard)));
+        let mut dirs: Vec<PathBuf> = data.into_iter().collect();
+        dirs.extend(self.editor.config().plugins.paths.iter().cloned());
+        for dir in dirs {
+            let (installed, errors) = self.plugins.host.discover(&dir);
+            if !installed.is_empty() {
+                tracing::info!(dossier = %dir.display(), plugins = ?installed, "plugins installés");
+            }
+            for error in errors {
+                self.editor.notify(Level::Warning, error.to_string());
+            }
+        }
+        let manifests: Vec<(String, Vec<PluginCommand>)> = self
+            .plugins
+            .host
+            .manifests()
+            .map(|m| (m.name.clone(), m.commands.clone()))
+            .collect();
+        for (plugin, commands) in manifests {
+            for command in commands {
+                self.register_plugin_command(&plugin, &command);
+            }
+        }
+        self.apply_plugin_bindings();
+        self.plugins.events = Some(self.editor.events_mut().subscribe_channel());
+        let documents = self.plugins.snapshot(&self.editor);
+        self.plugins.host.set_documents(documents);
+        self.plugins.host.trigger(&Trigger::Startup);
+        self.apply_plugin_effects();
+    }
+
+    fn register_plugin_command(&mut self, plugin: &str, command: &PluginCommand) {
+        if let Err(error) = self.editor.register_plugin_command(plugin, &decl(command)) {
+            self.editor
+                .notify(Level::Warning, format!("plugin « {plugin} » : {error}"));
+            return;
+        }
+        if let Some(keys) = &command.default_keys {
+            let line = format!("{plugin} {}", command.name);
+            self.plugins.bindings.retain(|(_, l)| *l != line);
+            self.plugins.bindings.push((keys.clone(), line));
+        }
+    }
+
+    fn apply_plugin_bindings(&mut self) {
+        let issues = self
+            .editor
+            .set_plugin_bindings(self.plugins.bindings.clone());
+        for issue in issues {
+            self.editor
+                .notify(Level::Warning, format!("raccourci de plugin : {issue}"));
+        }
+    }
+
+    /// Après chaque commande : événements du noyau transmis aux plugins abonnés, plugins des
+    /// langages nouvellement ouverts chargés.
+    pub(super) fn pump_plugins(&mut self) {
+        if !self.plugins.started {
+            return;
+        }
+        let events: Vec<Event> = self
+            .plugins
+            .events
+            .as_ref()
+            .map(|rx| rx.try_iter().collect())
+            .unwrap_or_default();
+        let languages: Vec<String> = self
+            .editor
+            .documents()
+            .filter_map(|(_, d)| d.language())
+            .filter(|l| !self.plugins.languages.contains(*l))
+            .map(ToOwned::to_owned)
+            .collect();
+        if events.is_empty() && languages.is_empty() {
+            return;
+        }
+        let documents = self.plugins.snapshot(&self.editor);
+        self.plugins.host.set_documents(documents);
+        for language in languages {
+            self.plugins.languages.insert(language.clone());
+            self.plugins.host.trigger(&Trigger::Language(language));
+        }
+        let raw = Editor::document_raw_id;
+        for event in events {
+            let event = match event {
+                Event::DocumentOpened(id) => PluginEvent::Opened(raw(id)),
+                Event::DocumentModified(id) => PluginEvent::Changed(raw(id)),
+                Event::DocumentSaved(id) => PluginEvent::Saved(raw(id)),
+                Event::DocumentClosed(id) => PluginEvent::Closed(raw(id)),
+                Event::FocusChanged { to, .. } => PluginEvent::FocusChanged(to.map(raw)),
+            };
+            self.plugins.host.dispatch(&event);
+        }
+        self.apply_plugin_effects();
+    }
+
+    /// Commande d'un plugin : il est chargé s'il ne l'est pas, puis appelé.
+    pub(super) fn run_plugin_command(&mut self, plugin: &str, command: &str, arguments: &[String]) {
+        let documents = self.plugins.snapshot(&self.editor);
+        self.plugins.host.set_documents(documents);
+        match self.plugins.host.run_command(plugin, command, arguments) {
+            Ok(Some(message)) => {
+                self.editor.notify(Level::Info, message);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.editor.notify(Level::Error, error.to_string());
+            }
+        }
+        self.apply_plugin_effects();
+    }
+
+    /// Applique ce que les plugins ont demandé pendant leurs appels.
+    fn apply_plugin_effects(&mut self) {
+        let effects = self.plugins.host.take_effects();
+        let mut bindings_changed = false;
+        for effect in effects {
+            match effect {
+                Effect::Notify {
+                    plugin,
+                    level,
+                    message,
+                } => {
+                    let level = match level {
+                        NoticeLevel::Info => Level::Info,
+                        NoticeLevel::Warning => Level::Warning,
+                        NoticeLevel::Error => Level::Error,
+                    };
+                    self.editor.notify(level, format!("{plugin} : {message}"));
+                }
+                Effect::Execute { plugin, line } => {
+                    if let Err(error) = self.editor.execute(&line) {
+                        self.editor
+                            .notify(Level::Error, format!("{plugin} : {line} : {error}"));
+                    }
+                }
+                Effect::Edit {
+                    plugin,
+                    document,
+                    revision,
+                    edits,
+                } => {
+                    if let Err(error) = self.editor.apply_plugin_edits(document, revision, &edits) {
+                        self.editor
+                            .notify(Level::Error, format!("{plugin} : {error}"));
+                    }
+                }
+                Effect::Open { plugin, path } => match self.editor.open(&path) {
+                    Ok(id) => {
+                        self.editor.show_document(id);
+                    }
+                    Err(error) => {
+                        self.editor
+                            .notify(Level::Error, format!("{plugin} : {error}"));
+                    }
+                },
+                Effect::RegisterCommand { plugin, command } => {
+                    self.register_plugin_command(&plugin, &command);
+                    bindings_changed |= command.default_keys.is_some();
+                }
+                Effect::RegisterPanel { .. } | Effect::Status { .. } => {
+                    self.apply_plugin_ui_effect(effect);
+                }
+                Effect::Disabled { plugin, reason } => {
+                    self.editor.notify(
+                        Level::Error,
+                        format!("plugin « {plugin} » désactivé : {reason}"),
+                    );
+                }
+            }
+        }
+        if bindings_changed {
+            self.apply_plugin_bindings();
+        }
+        self.request_redraw();
+    }
+
+    /// Panneaux et barre d'état des plugins.
+    fn apply_plugin_ui_effect(&mut self, effect: Effect) {
+        tracing::debug!(?effect, "effet de plugin pas encore pris en charge");
+    }
+
+    /// `plugin …` : gestion des plugins installés.
+    pub(super) fn plugin_action(&mut self, action: PluginAction) {
+        let host = &mut self.plugins.host;
+        let result: Result<String, String> = match action {
+            PluginAction::List => {
+                let lines: Vec<String> = host
+                    .plugins()
+                    .map(|(name, version, state, load_time)| {
+                        let state = match state {
+                            PluginState::Installed => "installé, pas encore chargé".to_owned(),
+                            PluginState::Active => format!(
+                                "actif, chargé en {} ms, {} Kio",
+                                load_time.as_millis(),
+                                host.memory(name) >> 10
+                            ),
+                            PluginState::Disabled(reason) => format!("désactivé : {reason}"),
+                        };
+                        format!("{name} {version} — {state}")
+                    })
+                    .collect();
+                Ok(if lines.is_empty() {
+                    "aucun plugin installé".to_owned()
+                } else {
+                    lines.join("\n")
+                })
+            }
+            PluginAction::Permissions(name) => match host.permissions(&name) {
+                None => Err(format!("plugin inconnu : « {name} »")),
+                Some(list) if list.is_empty() => Ok(format!("{name} : aucune permission")),
+                Some(list) => Ok(list
+                    .iter()
+                    .map(|(p, granted)| {
+                        let mark = if *granted {
+                            "accordée"
+                        } else {
+                            "non accordée"
+                        };
+                        format!("{p} ({}) : {mark}", p.describe())
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")),
+            },
+            PluginAction::Grant(name) => match host.grant_all(&name) {
+                None => Err(format!("plugin inconnu : « {name} »")),
+                Some(granted) => Ok(format!(
+                    "{name} : {} permission(s) accordée(s)",
+                    granted.len()
+                )),
+            },
+            PluginAction::Revoke { plugin, permission } => match permission.parse::<Permission>() {
+                Err(error) => Err(error),
+                Ok(p) if host.revoke(&plugin, &p) => Ok(format!("{plugin} : {p} retirée")),
+                Ok(p) => Err(format!("{plugin} n'a pas la permission {p}")),
+            },
+            PluginAction::Enable(name) => {
+                if host.enable(&name) {
+                    Ok(format!("{name} réactivé"))
+                } else {
+                    Err(format!("plugin inconnu : « {name} »"))
+                }
+            }
+            PluginAction::Disable(name) => {
+                if host.disable_by_user(&name) {
+                    Ok(format!("{name} désactivé"))
+                } else {
+                    Err(format!("plugin inconnu : « {name} »"))
+                }
+            }
+            PluginAction::Reload(name) => match host.reload(&name) {
+                Ok(manifest) => {
+                    let commands = manifest.commands.clone();
+                    self.editor.unregister_plugin_commands(&name);
+                    for command in &commands {
+                        self.register_plugin_command(&name, command);
+                    }
+                    self.apply_plugin_bindings();
+                    Ok(format!("{name} rechargé"))
+                }
+                Err(error) => Err(error.to_string()),
+            },
+        };
+        // Les accords sont gardés entre les sessions.
+        if let Some(path) = &self.plugins.grants_path
+            && let Err(error) = self.plugins.host.grants().save(path)
+        {
+            self.editor.notify(Level::Warning, error);
+        }
+        match result {
+            Ok(message) => self.editor.notify(Level::Info, message),
+            Err(message) => self.editor.notify(Level::Error, message),
+        };
+        self.apply_plugin_effects();
+    }
+}

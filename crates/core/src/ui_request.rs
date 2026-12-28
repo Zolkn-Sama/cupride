@@ -26,6 +26,17 @@ pub enum UiRequest {
     ProjectSearch(u64),
     /// Montrer ce fichier ou ce dossier dans l'explorateur (dossiers parents dépliés).
     Reveal(std::path::PathBuf),
+    /// Exécuter la commande `command` du plugin `plugin`.
+    PluginCommand {
+        /// Plugin.
+        plugin: String,
+        /// Commande, sans le préfixe du plugin.
+        command: String,
+        /// Arguments.
+        arguments: Vec<String>,
+    },
+    /// Gérer les plugins (`plugin …`).
+    Plugin(PluginAction),
     /// Lancer une tâche dans un terminal.
     RunTask(TaskRun),
     /// Agir sur le terminal du panneau `panel`.
@@ -74,4 +85,28 @@ pub struct TaskRun {
     pub cwd: std::path::PathBuf,
     /// Variables d'environnement ajoutées.
     pub env: Vec<(String, String)>,
+}
+
+/// Gestion des plugins, faite par l'application qui les exécute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginAction {
+    /// Plugins installés : état, version, chargement.
+    List,
+    /// Permissions déclarées par un plugin, et celles accordées.
+    Permissions(String),
+    /// Accorder à un plugin toutes les permissions de son manifeste.
+    Grant(String),
+    /// Retirer une permission à un plugin.
+    Revoke {
+        /// Plugin.
+        plugin: String,
+        /// Permission (`clipboard`, `files:${project}`…).
+        permission: String,
+    },
+    /// Réactiver un plugin désactivé (il sera rechargé à son prochain déclencheur).
+    Enable(String),
+    /// Désactiver un plugin.
+    Disable(String),
+    /// Recharger un plugin depuis son dossier (développement).
+    Reload(String),
 }

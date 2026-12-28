@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use wasmtime::StoreLimits;
+use wasmtime::ResourceLimiter;
 
 use crate::permissions::{Effective, Permission};
 
@@ -162,13 +162,68 @@ pub enum Effect {
 /// Données d'un plugin dans son `Store`.
 pub(crate) struct HostState {
     pub(crate) plugin: String,
-    pub(crate) limits: StoreLimits,
+    pub(crate) limits: Limiter,
     pub(crate) documents: Arc<Documents>,
     pub(crate) effects: Vec<Effect>,
     pub(crate) permissions: Effective,
     /// Dossier du projet : base des chemins relatifs.
     pub(crate) project: Option<PathBuf>,
     pub(crate) clipboard: Option<SharedClipboard>,
+}
+
+/// Limite la mémoire d'un plugin et compte celle qu'il utilise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Limiter {
+    /// Mémoire maximale.
+    pub(crate) max: usize,
+    /// Mémoire linéaire allouée.
+    pub(crate) used: usize,
+}
+
+impl ResourceLimiter for Limiter {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let total = self.used.saturating_sub(current).saturating_add(desired);
+        if total > self.max {
+            return Err(wasmtime::format_err!(
+                "mémoire dépassée : {} Mio demandés, {} Mio permis",
+                total >> 20,
+                self.max >> 20
+            ));
+        }
+        self.used = total;
+        Ok(true)
+    }
+
+    fn table_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if desired > 1_000_000 {
+            return Err(wasmtime::format_err!(
+                "table trop grande : {desired} éléments"
+            ));
+        }
+        Ok(true)
+    }
+
+    fn instances(&self) -> usize {
+        16
+    }
+
+    fn tables(&self) -> usize {
+        16
+    }
+
+    fn memories(&self) -> usize {
+        4
+    }
 }
 
 /// Presse-papiers que l'application prête aux plugins.

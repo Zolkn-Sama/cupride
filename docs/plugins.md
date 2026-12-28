@@ -135,6 +135,20 @@ Un IDE de version d'API **H** charge un plugin construit pour **P** si :
 
 Les anciennes versions du WIT restent dans l'historique du dépôt (étiquettes de version).
 
+## Commandes et raccourcis
+
+Une commande déclarée par le plugin `bonjour` sous le nom `dire` devient la commande `bonjour dire` :
+dans la palette (avec sa description), dans la ligne de commande avec complétion, en raccourci, et
+depuis un terminal avec la CLI (`cupride bonjour dire`) ; sa réponse s'affiche en notification dans
+l'IDE. Un plugin ne peut pas porter le nom d'un groupe de commandes de l'IDE (`file`, `edit`…).
+
+Le raccourci par défaut (`keys` dans `[[command]]`) s'ajoute à ceux de l'IDE ; l'utilisateur le
+remplace ou le retire dans `[keys]` de sa configuration, comme les autres.
+
+Gestion : `plugin list` (état, temps de chargement, mémoire), `plugin permissions <nom>`,
+`plugin grant <nom>`, `plugin revoke <nom> <permission>`, `plugin enable <nom>`,
+`plugin disable <nom>`, `plugin reload <nom>`.
+
 ## Ce que l'hôte fournit
 
 | Interface | Rôle | Permission |
