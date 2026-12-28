@@ -12,6 +12,7 @@ members = [
     "crates/lsp",
     "crates/terminal",
     "crates/plugin-api",
+    "crates/plugin-host",
     "tools/repl",
 ]
 default-members = ["app"]
@@ -37,6 +38,7 @@ cupride-syntax = { path = "crates/syntax" }
 cupride-lsp = { path = "crates/lsp" }
 cupride-terminal = { path = "crates/terminal" }
 cupride-plugin-api = { path = "crates/plugin-api" }
+cupride-plugin-host = { path = "crates/plugin-host" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
 anyhow = "1.0.100"
@@ -93,6 +95,12 @@ alacritty_terminal = { version = "0.26.0", default-features = false }
 
 # Plugins : description de l'API en WIT, vérifiée par les tests
 wit-parser = "0.264.0"
+# Exécution des plugins : composants WebAssembly isolés
+wasmtime = { version = "48.0.12", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "wat"] }
+# Tests de l'hôte : composants fabriqués depuis le WIT
+wit-component = { version = "0.264.0", features = ["dummy-module"] }
+wasmprinter = "0.264.0"
+wat = "1.264.0"
 
 # Journalisation
 tracing = "0.1.41"
