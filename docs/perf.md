@@ -185,7 +185,9 @@ cargo run --release -p cupride-perf -- --app target/release/cupride \
 
 Les seuils sont dans [`tools/perf/thresholds.toml`](../tools/perf/thresholds.toml) : les
 objectifs, multipliés par une tolérance (2 par défaut, `--tolerance` la remplace) qui absorbe le
-bruit des machines partagées. La CI (workflow `Performances`) mesure le noyau sur les trois OS à
+bruit des machines partagées. Pour la frappe, c'est la médiane qui suit l'objectif ; le 99e
+centile, que la moindre préemption d'une machine partagée fait monter, doit seulement rester sous
+une image à 60 Hz. La CI (workflow `Performances`) mesure le noyau sur les trois OS à
 chaque push sur `dev` et `main`, chaque semaine et à la demande, vérifie les seuils et garde les mesures
 en artefact (`perf-<os>.json`). Une régression fait échouer le workflow ; une série notable
 s'ajoute ici avec `--record`.
