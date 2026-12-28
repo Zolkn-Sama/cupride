@@ -133,6 +133,10 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # "show" (affichés comme les autres). Le dossier .git n'est jamais affiché.
 # ignored = "dim"
 
+# Explorateur fourni par un plugin, par son type de panneau (par exemple "fichiers.arbre" pour le
+# plugin fichiers) ; vide : l'explorateur intégré.
+# panel = ""
+
 [window]
 # Fermer la dernière fenêtre quitte CuprIDE. Avec false, CuprIDE reste lancé sans fenêtre : la
 # prochaine commande « cupride » en ouvre une, dans la même instance.
@@ -162,6 +166,13 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 
 # Lignes d'historique gardées par terminal (remontées à la molette ou avec Maj+Page précédente).
 # scrollback = 10000
+
+[plugins]
+# Plugins installés (dossier plugins/ des données) : chargés à leur premier déclencheur.
+# enabled = true
+
+# Dossiers de plugins en plus, par exemple un plugin en développement (rechargé à chaud).
+# paths = []
 
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
@@ -423,6 +434,25 @@ impl Default for LspConfig {
     }
 }
 
+/// Section `[plugins]` : plugins.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    /// Charger les plugins.
+    pub enabled: bool,
+    /// Dossiers de plugins en plus de celui des données (développement).
+    pub paths: Vec<PathBuf>,
+}
+
+impl Default for PluginsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            paths: Vec::new(),
+        }
+    }
+}
+
 /// Section `[terminal]` : terminal intégré.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -521,6 +551,9 @@ pub enum IgnoredFiles {
 pub struct ExplorerConfig {
     /// Fichiers ignorés par `.gitignore` et `.ignore`.
     pub ignored: IgnoredFiles,
+    /// Type de panneau de l'explorateur fourni par un plugin (`fichiers.arbre`) ; vide :
+    /// l'explorateur intégré.
+    pub panel: String,
 }
 
 /// Section `[window]` : fenêtres.
@@ -608,6 +641,8 @@ pub struct Config {
     pub lsp: LspConfig,
     /// Section `[terminal]`.
     pub terminal: TerminalConfig,
+    /// Section `[plugins]`.
+    pub plugins: PluginsConfig,
     /// Sections `[languages.<Nom>]`, par nom de langage.
     pub languages: BTreeMap<String, LanguageConfig>,
     /// Section `[keys]` : touches → ligne de commande (vide pour retirer un raccourci).
@@ -615,7 +650,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 13] = [
+const KNOWN_KEYS: [(&str, &[&str]); 14] = [
     (
         "editor",
         &[
@@ -650,10 +685,11 @@ const KNOWN_KEYS: [(&str, &[&str]); 13] = [
     ("status_bar", &["left", "right"]),
     ("tabs", &["preview"]),
     ("session", &["restore"]),
-    ("explorer", &["ignored"]),
+    ("explorer", &["ignored", "panel"]),
     ("window", &["quit_on_last_close", "wayland_placement"]),
     ("lsp", &["enabled", "trace"]),
     ("terminal", &["shell", "shell_args", "scrollback"]),
+    ("plugins", &["enabled", "paths"]),
     ("keys", &[]),
 ];
 
@@ -692,6 +728,43 @@ pub struct Loaded {
     pub error: Option<ConfigError>,
     /// Avertissements (clés inconnues ignorées).
     pub warnings: Vec<String>,
+}
+
+/// Valeurs des options telles qu'elles s'appliquent, en texte TOML, par `section.option` : celles
+/// du modèle par défaut, remplacées par celles du fichier de l'utilisateur (`user`). Les
+/// sections de plusieurs niveaux (`[languages.Rust]`) et `[keys]` ne sont pas comprises.
+pub fn effective_values(user: Option<&str>) -> BTreeMap<String, String> {
+    let defaults: String = DEFAULT_CONFIG_TEMPLATE
+        .lines()
+        .map(|l| match l.strip_prefix("# ") {
+            Some(rest)
+                if rest.split_once(" = ").is_some_and(|(key, _)| {
+                    key.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                }) =>
+            {
+                rest
+            }
+            _ => l,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut values = BTreeMap::new();
+    for text in [Some(defaults.as_str()), user].into_iter().flatten() {
+        let Ok(table) = toml::from_str::<toml::Table>(text) else {
+            continue;
+        };
+        for (section, entries) in &table {
+            if section == "keys" || section == "languages" {
+                continue;
+            }
+            for (key, value) in entries.as_table().into_iter().flatten() {
+                if !value.is_table() {
+                    values.insert(format!("{section}.{key}"), value.to_string());
+                }
+            }
+        }
+    }
+    values
 }
 
 /// Emplacement du fichier de configuration de l'utilisateur, s'il peut être déterminé.
@@ -884,6 +957,16 @@ mod tests {
     fn position_en_caracteres() {
         assert_eq!(line_column("é = x", 5), (1, 5));
         assert_eq!(line_column("a\nbc", 3), (2, 2));
+    }
+
+    #[test]
+    fn valeurs_effectives() {
+        let values = effective_values(Some("[explorer]\nignored = \"hide\"\n"));
+        assert_eq!(values["explorer.ignored"], "\"hide\"");
+        assert_eq!(values["explorer.panel"], "\"\"");
+        assert_eq!(values["editor.indent_width"], "4");
+        assert_eq!(values["view.cursor_blink"], "true");
+        assert!(!values.keys().any(|k| k.starts_with("keys.")));
     }
 
     #[test]

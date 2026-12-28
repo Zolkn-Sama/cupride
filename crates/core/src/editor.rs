@@ -63,6 +63,12 @@ pub struct Editor {
     panel_kinds: BTreeSet<String>,
     commands: CommandRegistry,
     keymap: Keymap,
+    /// Raccourcis par défaut des plugins, entre ceux de l'IDE et ceux de l'utilisateur.
+    pub(crate) plugin_bindings: Vec<(String, String)>,
+    /// Groupes de commandes qui appartiennent à des plugins.
+    pub(crate) plugin_groups: std::collections::BTreeSet<String>,
+    /// Éléments de la barre d'état des plugins (`<plugin>.<id>` → texte).
+    pub(crate) plugin_status: BTreeMap<String, String>,
     config: Config,
     config_path: Option<PathBuf>,
     /// Dossier des données (sessions, layouts, historique des commandes).
@@ -193,6 +199,9 @@ impl Editor {
             .collect(),
             commands: CommandRegistry::new(),
             keymap: Keymap::new(),
+            plugin_bindings: Vec::new(),
+            plugin_groups: std::collections::BTreeSet::new(),
+            plugin_status: BTreeMap::new(),
             config: Config::default(),
             config_path: None,
             data_dir: None,
@@ -953,7 +962,9 @@ impl Editor {
             .iter()
             .filter(|(_, command)| !command.trim().is_empty())
             .map(|(keys, command)| (keys.clone(), command.clone()));
-        let (mut keymap, issues) = Keymap::from_entries(defaults.chain(user), platform);
+        let plugins = self.plugin_bindings.clone().into_iter();
+        let (mut keymap, issues) =
+            Keymap::from_entries(defaults.chain(plugins).chain(user), platform);
         // Les doublons sont voulus : un raccourci de l'utilisateur remplace celui par défaut.
         let mut issues: Vec<KeymapIssue> = issues
             .into_iter()

@@ -13,9 +13,26 @@ use cupride_ui::{SharedTerminals, TerminalLaunch, TerminalView, ViewRegistry};
 
 use super::App;
 
-/// Registre des vues, avec celle des terminaux, qui partage les sessions de l'application.
-pub(super) fn view_registry(terminals: &SharedTerminals) -> ViewRegistry {
+/// Registre des vues, avec celles des terminaux et des panneaux de plugins, qui partagent les
+/// sessions et le contenu de l'application.
+pub(super) fn view_registry(
+    terminals: &SharedTerminals,
+    panels: &cupride_ui::SharedPluginPanels,
+) -> ViewRegistry {
     let mut registry = ViewRegistry::default();
+    let store = Rc::clone(panels);
+    registry.set_fallback(Box::new(move |kind, panel, settings, scale| {
+        let kind = kind.as_str();
+        store.borrow().is_kind(kind).then(|| {
+            Box::new(cupride_ui::PluginPanelView::new(
+                panel,
+                kind,
+                Rc::clone(&store),
+                settings.clone(),
+                scale,
+            )) as Box<dyn cupride_ui::PanelView>
+        })
+    }));
     let terminals = Rc::clone(terminals);
     registry.register(
         PanelKind::TERMINAL,

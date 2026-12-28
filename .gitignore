@@ -1,4 +1,7 @@
 /target
+# Composants des plugins d'exemple, produits par cupride-plugin-pack
+/examples/plugins/*/plugin.wasm
+/plugins/*/plugin.wasm
 /dist
 
 # Documentation et scripts personnels (seules les références techniques sont publiées)
@@ -6,6 +9,7 @@
 !/docs/commands.md
 !/docs/perf.md
 !/docs/configuration.md
+!/docs/plugins.md
 /gh_seed_issues.sh
 
 # Fichiers système et IDE

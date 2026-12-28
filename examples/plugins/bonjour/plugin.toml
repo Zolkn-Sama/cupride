@@ -1,0 +1,24 @@
+name = "bonjour"
+version = "0.1.0"
+api = "0.1.0"
+description = "Plugin d'exemple : salutations, nombre de mots, plan d'un document Markdown"
+component = "plugin.wasm"
+activation = ["language:Markdown"]
+events = ["changed", "focus-changed"]
+
+[permissions]
+commands = true
+
+[[command]]
+name = "dire"
+description = "Dit bonjour"
+keys = "mod+k mod+b"
+arguments = [{ name = "qui", help = "Qui saluer (par défaut : le monde)" }]
+
+[[command]]
+name = "mots"
+description = "Nombre de mots du document actif"
+
+[[panel]]
+name = "plan"
+title = "Plan"

@@ -206,7 +206,14 @@ fn rename(editor: &mut Editor, from: &Path, to: &Path) -> Result<(), CommandErro
 
 /// Donne le focus à l'explorateur ; s'il n'y en a pas, l'ouvre à gauche, sur une colonne étroite.
 fn show(editor: &mut Editor) {
-    editor.show_side_panel(PanelKind::EXPLORER, EXPLORER_WIDTH);
+    // Explorateur fourni par un plugin ([explorer] panel), s'il est installé ; sinon le natif.
+    let panel = editor.config().explorer.panel.clone();
+    let kind = if !panel.is_empty() && editor.panel_kinds().any(|k| k == panel) {
+        panel
+    } else {
+        PanelKind::EXPLORER.to_owned()
+    };
+    editor.show_side_panel(&kind, EXPLORER_WIDTH);
 }
 
 #[cfg(test)]

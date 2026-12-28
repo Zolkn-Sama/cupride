@@ -46,6 +46,7 @@ mod find;
 mod hover;
 mod overlays;
 mod pickers;
+mod plugins;
 mod terminals;
 
 use overlays::{CompletionCycle, Element};
@@ -231,6 +232,10 @@ pub(crate) struct App {
     view_drag: Option<PanelId>,
     /// Terminal de chaque tâche lancée, réutilisé quand elle est relancée.
     task_panels: HashMap<String, PanelId>,
+    /// Plugins installés et chargés.
+    plugins: plugins::Plugins,
+    /// Contenu des panneaux des plugins, partagé par les vues de toutes les fenêtres.
+    plugin_panels: cupride_ui::SharedPluginPanels,
 }
 
 impl App {
@@ -360,6 +365,8 @@ impl App {
             terminals,
             view_drag: None,
             task_panels: HashMap::new(),
+            plugins: plugins::Plugins::new(),
+            plugin_panels: cupride_ui::PluginPanels::shared(),
         }
     }
 
@@ -593,6 +600,8 @@ impl App {
     /// Après toute commande (raccourci, ligne de commande) : demandes à l'interface, réglages
     /// rechargés, curseur rallumé et nouvelle image.
     fn after_any_command(&mut self, start: Instant) {
+        self.process_ui_requests();
+        self.pump_plugins();
         self.process_ui_requests();
         self.prune_terminals();
         self.sync_terminal_launch();
@@ -1237,7 +1246,7 @@ impl App {
         let renderer = Renderer::new(gpu, surface.format());
         let settings = ViewSettings::from_config(self.editor.config());
         let views = PanelViews::new(
-            terminals::view_registry(&self.terminals),
+            terminals::view_registry(&self.terminals, &self.plugin_panels),
             settings,
             window.scale_factor() as f32 * self.editor.zoom(),
         )
@@ -1766,6 +1775,10 @@ impl App {
         if animating {
             state.window.request_redraw();
         }
+        // Un panneau de plugin vient de s'afficher, ou une ligne y a été choisie.
+        if self.pump_plugin_panels() {
+            self.request_redraw();
+        }
     }
 }
 
@@ -1815,6 +1828,7 @@ impl ApplicationHandler<AppEvent> for App {
                 if changed.is_empty() {
                     return;
                 }
+                self.plugin_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 self.after_any_command(Instant::now());
@@ -1838,6 +1852,9 @@ impl ApplicationHandler<AppEvent> for App {
         }
         self.refresh_monitors(event_loop, true);
         self.sync_windows(event_loop);
+        // Manifestes seulement : les plugins sont chargés à leur premier déclencheur.
+        self.start_plugins();
+        self.after_any_command(Instant::now());
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, os_id: WindowId, event: WindowEvent) {
@@ -1980,6 +1997,8 @@ impl ApplicationHandler<AppEvent> for App {
                 .filter_map(|(_, d)| d.path()?.parent().map(std::path::Path::to_path_buf))
                 .filter(|dir| dir.is_dir()),
         );
+        // Plugins en développement ([plugins] paths) : rechargés à chaud.
+        watched.extend(self.plugin_watched_dirs());
         self.disk.sync(watched);
         // Prochain réveil : fin du délai de confirmation de fermeture, changement d'état du
         // curseur ou expiration d'une notification. Sans rien de tout cela, la boucle dort

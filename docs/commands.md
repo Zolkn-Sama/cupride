@@ -695,6 +695,22 @@ expression régulière avec les groupes `file` et `line`, et facultativement `co
 | `task rerun` | Relance la dernière tâche lancée (`Ctrl+Maj+B`, `Cmd+Maj+B` sous macOS). |
 | `ui problems` | Panneau des erreurs reconnues dans la sortie de la dernière tâche terminée. |
 
+## `plugin` — plugins
+
+Les plugins installés (dossier `plugins/` des données, et `[plugins] paths`) sont chargés à leur
+premier déclencheur ; leurs commandes, préfixées par leur nom (`bonjour dire`), sont dans la
+palette dès le lancement. Voir [l'API des plugins](plugins.md).
+
+| Commande | Description |
+|---|---|
+| `plugin list` | Plugins installés : version, état (pas encore chargé, actif, désactivé et pourquoi), temps de chargement, mémoire. |
+| `plugin permissions <nom>` | Permissions déclarées par le plugin, et celles accordées. |
+| `plugin grant <nom>` | Accorde au plugin toutes les permissions de son manifeste. |
+| `plugin revoke <nom> <permission>` | Retire une permission (`clipboard`, `commands`, `documents.write`, `files:<portée>`…) ; effet immédiat. |
+| `plugin disable <nom>` | Désactive le plugin : il est déchargé, et le reste aux lancements suivants (`plugins/state.toml` des données). |
+| `plugin enable <nom>` | Le réactive : il sera chargé à son prochain déclencheur, y compris aux lancements suivants. |
+| `plugin reload <nom>` | Relit le manifeste et le composant du plugin (développement). |
+
 ## `layout` — layouts nommés
 
 Un layout nommé garde une disposition complète — zones et proportions, onglets, fichiers,

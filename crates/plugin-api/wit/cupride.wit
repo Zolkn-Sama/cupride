@@ -1,0 +1,320 @@
+/// API des plugins de CuprIDE.
+///
+/// Un plugin est un composant WebAssembly qui réalise le monde `plugin` : il importe les
+/// interfaces de l'hôte (documents, commandes, panneaux…) et exporte `guest`, que l'hôte appelle.
+/// Tout passe par l'hôte, qui vérifie les permissions du plugin à chaque appel : un appel refusé
+/// renvoie `error::denied`, jamais un plantage.
+///
+/// Version : voir `docs/plugins.md` pour les règles de compatibilité.
+package cupride:plugin@0.1.0;
+
+/// Types communs à toutes les interfaces.
+interface types {
+    /// Erreur renvoyée par l'hôte.
+    variant error {
+        /// L'action demande une permission que le plugin n'a pas : le nom de la permission.
+        denied(string),
+        /// L'objet n'existe pas (document fermé, panneau inconnu…).
+        not-found(string),
+        /// Arguments invalides : l'explication.
+        invalid(string),
+        /// L'action a échoué : l'explication.
+        failed(string),
+    }
+
+    /// Identifiant d'un document ouvert, stable tant qu'il reste ouvert.
+    type document-id = u64;
+
+    /// Identifiant d'un panneau du workspace.
+    type panel-id = u64;
+
+    /// Position dans un document : ligne et colonne, à partir de 0 ; colonne en caractères
+    /// (valeurs scalaires Unicode).
+    record position {
+        line: u32,
+        column: u32,
+    }
+
+    /// Plage de texte, de `start` (compris) à `end` (exclu).
+    record range {
+        start: position,
+        end: position,
+    }
+
+    /// Gravité d'une notification.
+    enum level {
+        info,
+        warning,
+        error,
+    }
+
+    /// Couleur nommée du thème : le plugin n'impose jamais de couleur, il cite un rôle.
+    enum theme-color {
+        foreground,
+        muted,
+        accent,
+        info,
+        warning,
+        error,
+    }
+}
+
+/// Journal de l'IDE (cible `cupride_plugins::<nom du plugin>`).
+interface log {
+    use types.{level};
+
+    /// Écrit `message` dans le journal, au niveau `level`.
+    write: func(level: level, message: string);
+}
+
+/// Commandes : celles du plugin, et celles de l'IDE.
+interface commands {
+    use types.{error};
+
+    /// Argument d'une commande du plugin.
+    record argument {
+        /// Nom, affiché dans l'aide et la complétion.
+        name: string,
+        /// Description.
+        help: string,
+        /// Obligatoire.
+        required: bool,
+    }
+
+    /// Commande fournie par le plugin.
+    record command {
+        /// Nom, sans préfixe : l'hôte l'enregistre sous `<plugin> <nom>`.
+        name: string,
+        /// Description, affichée dans la palette.
+        description: string,
+        /// Arguments, dans l'ordre.
+        arguments: list<argument>,
+        /// Raccourci par défaut (`mod+shift+e`), que l'utilisateur peut remplacer.
+        default-keys: option<string>,
+    }
+
+    /// Enregistre une commande du plugin. Une commande de même nom est remplacée.
+    register: func(command: command) -> result<_, error>;
+
+    /// Exécute une ligne de commande de l'IDE (`file open src/main.rs`), juste après l'appel
+    /// en cours du plugin ; renvoie une chaîne vide. Demande la permission `commands`.
+    execute: func(line: string) -> result<string, error>;
+}
+
+/// Documents ouverts : lecture et modification.
+interface documents {
+    use types.{error, document-id, range};
+
+    /// Description d'un document.
+    record info {
+        id: document-id,
+        /// Chemin du fichier, absent pour un document sans fichier.
+        path: option<string>,
+        /// Nom affiché.
+        name: string,
+        /// Langage reconnu (`Rust`, `Markdown`…).
+        language: option<string>,
+        /// Modifications non enregistrées.
+        modified: bool,
+        /// Révision du texte : change à chaque modification.
+        revision: u64,
+    }
+
+    /// Remplacement de texte.
+    record edit {
+        /// Plage remplacée (vide : insertion).
+        range: range,
+        /// Nouveau texte.
+        text: string,
+    }
+
+    /// Documents ouverts.
+    all: func() -> list<info>;
+
+    /// Document actif (celui du panneau qui a le focus).
+    active: func() -> option<info>;
+
+    /// Texte complet du document.
+    text: func(id: document-id) -> result<string, error>;
+
+    /// Lignes `first` à `first + count` (exclue) du document, sans fin de ligne.
+    lines: func(id: document-id, first: u32, count: u32) -> result<list<string>, error>;
+
+    /// Sélections du document : la principale d'abord.
+    selections: func(id: document-id) -> result<list<range>, error>;
+
+    /// Applique des remplacements, en une seule modification annulable. Les plages se réfèrent
+    /// au texte d'avant, ne se chevauchent pas, et sont triées. `revision` : celle sur laquelle
+    /// les plages ont été calculées ; un document modifié entre-temps refuse les remplacements.
+    /// Appliqués juste après l'appel en cours ; renvoie `revision`. Demande la permission
+    /// `documents.write`.
+    apply: func(id: document-id, revision: u64, edits: list<edit>) -> result<u64, error>;
+
+    /// Ouvre un fichier dans l'éditeur, juste après l'appel en cours (le document devient
+    /// `active`) ; renvoie 0. Demande la permission `documents.write`, et le fichier doit être
+    /// dans une portée `files` du plugin.
+    open: func(path: string) -> result<document-id, error>;
+}
+
+/// Panneaux fournis par le plugin : leur contenu est fait de lignes de texte stylées, que
+/// l'hôte dessine et fait défiler.
+interface panels {
+    use types.{error, panel-id, theme-color};
+
+    /// Morceau de texte d'une ligne, avec son style.
+    record span {
+        text: string,
+        color: option<theme-color>,
+        bold: bool,
+        italic: bool,
+    }
+
+    /// Ligne du panneau.
+    record line {
+        spans: list<span>,
+        /// Ligne sélectionnable ; l'hôte rend la valeur à `guest.panel-activated`.
+        value: option<string>,
+        /// Retrait, en niveaux (arborescences).
+        indent: u32,
+    }
+
+    /// Type de panneau fourni par le plugin.
+    record kind {
+        /// Nom, sans préfixe : l'hôte l'enregistre sous `<plugin>.<nom>`.
+        name: string,
+        /// Titre des onglets.
+        title: string,
+    }
+
+    /// Déclare un type de panneau ; `panel open <plugin>.<nom>` l'ouvre ensuite.
+    register: func(kind: kind) -> result<_, error>;
+
+    /// Remplace le contenu du panneau `panel`.
+    set-content: func(panel: panel-id, lines: list<line>) -> result<_, error>;
+
+    /// Change le titre de l'onglet du panneau `panel`.
+    set-title: func(panel: panel-id, title: string) -> result<_, error>;
+
+    /// Choisit la ligne de valeur `value` du panneau `panel` et la fait défiler à l'écran.
+    select: func(panel: panel-id, value: string) -> result<_, error>;
+}
+
+/// Notifications et barre d'état.
+interface ui {
+    use types.{error, level};
+
+    /// Affiche une notification.
+    notify: func(level: level, message: string);
+
+    /// Place ou remplace l'élément `id` de la barre d'état (préfixé par le plugin ; vide :
+    /// retiré). L'utilisateur choisit où il apparaît (`[status_bar]`).
+    set-status: func(id: string, text: string) -> result<_, error>;
+}
+
+/// Fichiers du disque, dans la portée accordée au plugin (permission `files`).
+interface files {
+    use types.{error};
+
+    /// Entrée d'un dossier.
+    record entry {
+        name: string,
+        directory: bool,
+        /// Ignorée par `.gitignore`, `.ignore` ou les exclusions de Git.
+        ignored: bool,
+    }
+
+    /// Dossier du projet ouvert, s'il y en a un.
+    project: func() -> option<string>;
+
+    /// Surveille ces dossiers (dans les portées du plugin, remplace la liste précédente) :
+    /// leurs changements arrivent en `guest.event::files-changed`.
+    watch: func(directories: list<string>) -> result<_, error>;
+
+    /// Contenu d'un fichier, en texte UTF-8.
+    read: func(path: string) -> result<string, error>;
+
+    /// Écrit un fichier (permission `files` en écriture).
+    write: func(path: string, contents: string) -> result<_, error>;
+
+    /// Entrées d'un dossier, triées (dossiers d'abord, puis par nom).
+    list-dir: func(path: string) -> result<list<entry>, error>;
+}
+
+/// Configuration de l'IDE, en lecture.
+interface config {
+    /// Valeur de l'option `key` de la section `[section]`, en texte TOML (`"dim"`, `true`, `4`),
+    /// telle qu'elle s'applique (valeur par défaut comprise) ; absente si l'option n'existe pas.
+    get: func(section: string, key: string) -> option<string>;
+}
+
+/// Presse-papiers (permission `clipboard`).
+interface clipboard {
+    use types.{error};
+
+    /// Texte du presse-papiers, s'il en contient.
+    read-text: func() -> result<option<string>, error>;
+
+    /// Remplace le texte du presse-papiers.
+    write-text: func(text: string) -> result<_, error>;
+}
+
+/// Ce que le plugin exporte : l'hôte l'appelle.
+interface guest {
+    use types.{document-id, panel-id};
+
+    /// Ce qui s'est passé dans l'IDE.
+    variant event {
+        /// Un document a été ouvert.
+        opened(document-id),
+        /// Un document a été enregistré.
+        saved(document-id),
+        /// Un document a été fermé.
+        closed(document-id),
+        /// Le texte d'un document a changé (nouvelle révision).
+        changed(document-id),
+        /// Le document actif a changé.
+        focus-changed(option<document-id>),
+        /// Des fichiers ou dossiers surveillés (`files.watch`) ont changé.
+        files-changed(list<string>),
+        /// L'IDE demande de montrer ce fichier ou ce dossier (`explorer reveal`).
+        reveal(string),
+    }
+
+    /// Premier appel, au chargement du plugin : enregistrer ses commandes et ses panneaux.
+    /// `api-version` : version de l'API de l'hôte. Une erreur désactive le plugin.
+    activate: func(api-version: string) -> result<_, string>;
+
+    /// Une commande du plugin est exécutée, avec ses arguments ; le texte renvoyé est affiché.
+    run-command: func(name: string, arguments: list<string>) -> result<option<string>, string>;
+
+    /// Un événement auquel le plugin s'est abonné dans son manifeste.
+    on-event: func(event: event);
+
+    /// Un panneau du plugin est ouvert (ou sa taille change) : l'occasion d'en fournir le
+    /// contenu avec `panels.set-content`.
+    panel-opened: func(panel: panel-id, kind: string);
+
+    /// Entrée ou double clic sur une ligne sélectionnable d'un panneau : sa valeur.
+    panel-activated: func(panel: panel-id, value: string);
+
+    /// Une touche que le panneau déclare dans le manifeste (`keys` de `[[panel]]` : `left`,
+    /// `f2`, `delete`…) est tapée, avec la valeur de la ligne choisie.
+    panel-key: func(panel: panel-id, key: string, value: option<string>);
+
+    /// Dernier appel, avant le déchargement.
+    deactivate: func();
+}
+
+/// Monde d'un plugin : les interfaces de l'hôte, et `guest`.
+world plugin {
+    import log;
+    import commands;
+    import documents;
+    import panels;
+    import ui;
+    import files;
+    import config;
+    import clipboard;
+
+    export guest;
+}
