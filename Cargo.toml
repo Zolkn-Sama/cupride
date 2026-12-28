@@ -13,6 +13,9 @@ members = [
     "crates/terminal",
     "crates/plugin-api",
     "crates/plugin-host",
+    "crates/plugin-sdk",
+    "examples/plugins/bonjour",
+    "tools/plugin-pack",
     "tools/repl",
 ]
 default-members = ["app"]
@@ -39,6 +42,8 @@ cupride-lsp = { path = "crates/lsp" }
 cupride-terminal = { path = "crates/terminal" }
 cupride-plugin-api = { path = "crates/plugin-api" }
 cupride-plugin-host = { path = "crates/plugin-host" }
+cupride-plugin-sdk = { path = "crates/plugin-sdk" }
+cupride-plugin-pack = { path = "tools/plugin-pack" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
 anyhow = "1.0.100"
@@ -101,6 +106,8 @@ wasmtime = { version = "48.0.12", default-features = false, features = ["runtime
 wit-component = { version = "0.264.0", features = ["dummy-module"] }
 wasmprinter = "0.264.0"
 wat = "1.264.0"
+# SDK des plugins : liaisons côté plugin
+wit-bindgen = { version = "0.57.1", default-features = false, features = ["macros", "realloc", "std"] }
 
 # Journalisation
 tracing = "0.1.41"

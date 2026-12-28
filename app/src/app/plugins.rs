@@ -415,6 +415,68 @@ impl App {
         true
     }
 
+    /// Dossiers de développement ([plugins] paths) et de leurs plugins, surveillés.
+    pub(super) fn plugin_watched_dirs(&self) -> Vec<PathBuf> {
+        if !self.plugins.started {
+            return Vec::new();
+        }
+        let roots = &self.editor.config().plugins.paths;
+        let mut dirs: Vec<PathBuf> = roots.iter().filter(|d| d.is_dir()).cloned().collect();
+        dirs.extend(
+            self.plugins
+                .host
+                .manifests()
+                .filter(|m| roots.iter().any(|root| m.dir.starts_with(root)))
+                .map(|m| m.dir.clone()),
+        );
+        dirs
+    }
+
+    /// Des fichiers ont changé : un plugin en développement dont le manifeste ou le composant
+    /// a changé est rechargé ; un nouveau plugin est installé.
+    pub(super) fn plugin_files_changed(&mut self, changed: &[PathBuf]) {
+        if !self.plugins.started {
+            return;
+        }
+        let roots = self.editor.config().plugins.paths.clone();
+        let touched: BTreeSet<String> = self
+            .plugins
+            .host
+            .manifests()
+            .filter(|m| roots.iter().any(|root| m.dir.starts_with(root)))
+            .filter(|m| changed.iter().any(|p| p.starts_with(&m.dir)))
+            .map(|m| m.name.clone())
+            .collect();
+        for name in touched {
+            tracing::info!(plugin = %name, "plugin modifié sur le disque : rechargé");
+            self.plugin_action(PluginAction::Reload(name));
+        }
+        if changed.iter().any(|p| {
+            roots
+                .iter()
+                .any(|r| p.parent() == Some(r.as_path()) || p == r)
+        }) {
+            for root in &roots {
+                let (installed, _) = self.plugins.host.discover(root);
+                for plugin in installed {
+                    let commands = self
+                        .plugins
+                        .host
+                        .manifests()
+                        .find(|m| m.name == plugin)
+                        .map(|m| m.commands.clone())
+                        .unwrap_or_default();
+                    for command in &commands {
+                        self.register_plugin_command(&plugin, command);
+                    }
+                    self.editor
+                        .notify(Level::Info, format!("plugin « {plugin} » installé"));
+                }
+            }
+            self.apply_plugin_bindings();
+        }
+    }
+
     /// `plugin …` : gestion des plugins installés.
     pub(super) fn plugin_action(&mut self, action: PluginAction) {
         let host = &mut self.plugins.host;

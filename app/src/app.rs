@@ -1828,6 +1828,7 @@ impl ApplicationHandler<AppEvent> for App {
                 if changed.is_empty() {
                     return;
                 }
+                self.plugin_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 self.after_any_command(Instant::now());
@@ -1996,6 +1997,8 @@ impl ApplicationHandler<AppEvent> for App {
                 .filter_map(|(_, d)| d.path()?.parent().map(std::path::Path::to_path_buf))
                 .filter(|dir| dir.is_dir()),
         );
+        // Plugins en développement ([plugins] paths) : rechargés à chaud.
+        watched.extend(self.plugin_watched_dirs());
         self.disk.sync(watched);
         // Prochain réveil : fin du délai de confirmation de fermeture, changement d'état du
         // curseur ou expiration d'une notification. Sans rien de tout cela, la boucle dort

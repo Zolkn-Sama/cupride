@@ -1,0 +1,19 @@
+[package]
+name = "cupride-plugin-bonjour"
+description = "Plugin d'exemple de CuprIDE : commandes, barre d'état, panneau"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+# Bibliothèque dynamique : compilée en module WebAssembly (wasm32-unknown-unknown).
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cupride-plugin-sdk.workspace = true
+
+[lints]
+workspace = true
