@@ -641,6 +641,12 @@ Maj+Début/Fin parcourent l'historique, comme la molette. La souris sélectionne
 mot, triple clic : une ligne, Alt : un rectangle), sauf pour les programmes qui la demandent (vim,
 htop…), qui la reçoivent ; Maj force alors la sélection.
 
+Cmd+clic (macOS) ou Ctrl+clic (Windows, Linux) suit un lien de la sortie : une adresse `http`,
+`https` ou `file` s'ouvre dans le navigateur par défaut, un chemin suivi d'une ligne
+(`src/main.rs:3:18`, `main.c:4`, `a.cpp(12,5)`) s'ouvre dans l'éditeur à cette ligne et cette
+colonne. Un chemin relatif part du dossier du terminal ; un fichier qui n'existe pas n'est pas
+ouvert.
+
 | Commande | Description |
 |---|---|
 | `terminal new [--split <direction>]` | Ouvre un terminal : en onglet à côté des autres, sinon dans une zone en bas ; avec `--split`, dans une nouvelle zone de ce côté (`Ctrl+\``). |
@@ -650,6 +656,7 @@ htop…), qui la reçoivent ; Maj force alors la sélection.
 | `terminal find-previous` | Occurrence précédente, plus haut. |
 | `terminal find-next` | Occurrence suivante, plus bas. |
 | `terminal clear` | Efface l'écran et l'historique (`Cmd+K` sous macOS). |
+| `ui open-url <adresse>` | Ouvre une adresse `http`, `https` ou `file` dans le navigateur par défaut ; les autres sont refusées. |
 | `terminal restart` | Arrête le processus et relance le shell, en gardant l'historique. |
 
 ## `task` — tâches du projet

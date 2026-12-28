@@ -599,6 +599,35 @@ impl Emulator {
             .collect()
     }
 
+    /// Lien (adresse, chemin avec ligne) sous la cellule (`line`, `column`) de la zone visible.
+    pub fn link_at(&self, line: usize, column: usize) -> Option<crate::links::Link> {
+        if line >= self.term.screen_lines() {
+            return None;
+        }
+        // Texte de la ligne, et indice du caractère de chaque colonne.
+        let mut text = String::new();
+        let mut index = None;
+        let mut count: usize = 0;
+        for (col, cell) in self.row(line).into_iter().enumerate() {
+            if cell.spacer {
+                if col == column {
+                    index = count.checked_sub(1);
+                }
+                continue;
+            }
+            if col == column {
+                index = Some(count);
+            }
+            text.push(cell.c);
+            count += 1;
+            for c in cell.combining {
+                text.push(c);
+                count += 1;
+            }
+        }
+        crate::links::link_at(&text, index?)
+    }
+
     /// Texte de la ligne `line` de la zone visible, sans les espaces de fin.
     pub fn row_text(&self, line: usize) -> String {
         let mut text = String::new();
@@ -981,6 +1010,27 @@ mod tests {
         assert_eq!(term.find("introuvable", true), Ok(false));
         term.clear_search();
         assert_eq!(term.search_pattern(), None);
+    }
+
+    #[test]
+    fn lien_sous_une_cellule() {
+        let mut term = Emulator::new(Size::new(3, 60), 0);
+        term.advance("日本 voir https://a.org — src/lib.rs:4:2".as_bytes());
+        // « 日 » et « 本 » prennent deux colonnes chacun.
+        assert_eq!(
+            term.link_at(0, 12),
+            Some(crate::links::Link::Url("https://a.org".to_owned()))
+        );
+        assert!(matches!(
+            term.link_at(0, 30),
+            Some(crate::links::Link::Path {
+                line: 4,
+                column: Some(2),
+                ..
+            })
+        ));
+        assert_eq!(term.link_at(0, 2), None);
+        assert_eq!(term.link_at(9, 0), None);
     }
 
     #[test]

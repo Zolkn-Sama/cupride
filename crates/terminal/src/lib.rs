@@ -23,6 +23,7 @@
 mod color;
 mod emulator;
 mod keys;
+mod links;
 mod mouse;
 mod pty;
 mod session;
@@ -34,6 +35,7 @@ pub use emulator::{
     SelectionKind, Underline,
 };
 pub use keys::{KeyModifiers, TermKey, encode_key, encode_paste, encode_text};
+pub use links::{Link, find_links, link_at};
 pub use mouse::{Modifiers, MouseAction, MouseButton, MouseEvent, MouseMode};
 pub use pty::{Error, Event, ExitStatus, Pty, Size, Waker};
 pub use session::{Session, Update};
