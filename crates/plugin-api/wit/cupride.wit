@@ -194,6 +194,9 @@ interface panels {
 
     /// Change le titre de l'onglet du panneau `panel`.
     set-title: func(panel: panel-id, title: string) -> result<_, error>;
+
+    /// Choisit la ligne de valeur `value` du panneau `panel` et la fait défiler à l'écran.
+    select: func(panel: panel-id, value: string) -> result<_, error>;
 }
 
 /// Notifications et barre d'état.
@@ -216,7 +219,16 @@ interface files {
     record entry {
         name: string,
         directory: bool,
+        /// Ignorée par `.gitignore`, `.ignore` ou les exclusions de Git.
+        ignored: bool,
     }
+
+    /// Dossier du projet ouvert, s'il y en a un.
+    project: func() -> option<string>;
+
+    /// Surveille ces dossiers (dans les portées du plugin, remplace la liste précédente) :
+    /// leurs changements arrivent en `guest.event::files-changed`.
+    watch: func(directories: list<string>) -> result<_, error>;
 
     /// Contenu d'un fichier, en texte UTF-8.
     read: func(path: string) -> result<string, error>;
@@ -224,8 +236,15 @@ interface files {
     /// Écrit un fichier (permission `files` en écriture).
     write: func(path: string, contents: string) -> result<_, error>;
 
-    /// Entrées d'un dossier, triées.
+    /// Entrées d'un dossier, triées (dossiers d'abord, puis par nom).
     list-dir: func(path: string) -> result<list<entry>, error>;
+}
+
+/// Configuration de l'IDE, en lecture.
+interface config {
+    /// Valeur de l'option `key` de la section `[section]`, en texte TOML (`"dim"`, `true`, `4`),
+    /// telle qu'elle s'applique (valeur par défaut comprise) ; absente si l'option n'existe pas.
+    get: func(section: string, key: string) -> option<string>;
 }
 
 /// Presse-papiers (permission `clipboard`).
@@ -255,6 +274,10 @@ interface guest {
         changed(document-id),
         /// Le document actif a changé.
         focus-changed(option<document-id>),
+        /// Des fichiers ou dossiers surveillés (`files.watch`) ont changé.
+        files-changed(list<string>),
+        /// L'IDE demande de montrer ce fichier ou ce dossier (`explorer reveal`).
+        reveal(string),
     }
 
     /// Premier appel, au chargement du plugin : enregistrer ses commandes et ses panneaux.
@@ -274,6 +297,10 @@ interface guest {
     /// Entrée ou double clic sur une ligne sélectionnable d'un panneau : sa valeur.
     panel-activated: func(panel: panel-id, value: string);
 
+    /// Une touche que le panneau déclare dans le manifeste (`keys` de `[[panel]]` : `left`,
+    /// `f2`, `delete`…) est tapée, avec la valeur de la ligne choisie.
+    panel-key: func(panel: panel-id, key: string, value: option<string>);
+
     /// Dernier appel, avant le déchargement.
     deactivate: func();
 }
@@ -286,6 +313,7 @@ world plugin {
     import panels;
     import ui;
     import files;
+    import config;
     import clipboard;
 
     export guest;

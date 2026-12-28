@@ -1,0 +1,14 @@
+name = "fichiers"
+version = "0.1.0"
+api = "0.1.0"
+description = "Explorateur de fichiers du projet ([explorer] panel = \"fichiers.arbre\")"
+events = ["files-changed", "reveal"]
+
+[permissions]
+commands = true
+files = [{ path = "${project}" }]
+
+[[panel]]
+name = "arbre"
+title = "Fichiers"
+keys = ["left", "right", "space", "f2", "delete"]

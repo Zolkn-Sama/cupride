@@ -85,6 +85,12 @@ pub struct PluginPanels {
     titles: HashMap<PanelId, String>,
     /// Titre par défaut de chaque type (`<plugin>.<nom>`), du manifeste.
     kind_titles: HashMap<String, String>,
+    /// Touches que chaque type transmet au plugin (`left`, `f2`…).
+    kind_keys: HashMap<String, Vec<String>>,
+    /// Ligne à choisir dans un panneau (valeur), demandée par le plugin.
+    selections: HashMap<PanelId, String>,
+    /// À transmettre aux plugins : touches (panneau, type, touche, valeur de la ligne).
+    keys: Vec<(PanelId, String, String, Option<String>)>,
     /// Panneaux déjà signalés ouverts.
     known: BTreeSet<PanelId>,
     /// À transmettre aux plugins : panneaux ouverts (panneau, type).
@@ -106,6 +112,21 @@ impl PluginPanels {
     /// Titre par défaut des panneaux du type `kind`.
     pub fn set_kind_title(&mut self, kind: &str, title: &str) {
         self.kind_titles.insert(kind.to_owned(), title.to_owned());
+    }
+
+    /// Touches que les panneaux du type `kind` transmettent au plugin.
+    pub fn set_kind_keys(&mut self, kind: &str, keys: Vec<String>) {
+        self.kind_keys.insert(kind.to_owned(), keys);
+    }
+
+    /// Choisit la ligne de valeur `value` du panneau `panel` (au prochain dessin).
+    pub fn select(&mut self, panel: PanelId, value: String) {
+        self.selections.insert(panel, value);
+    }
+
+    /// Touches tapées depuis le dernier appel, à transmettre aux plugins.
+    pub fn take_keys(&mut self) -> Vec<(PanelId, String, String, Option<String>)> {
+        std::mem::take(&mut self.keys)
     }
 
     /// Le type `kind` est-il un type de panneau de plugin connu ?
@@ -283,6 +304,37 @@ impl PluginPanelView {
         }
     }
 
+    /// Choisit la ligne de valeur `wanted`, demandée par le plugin.
+    fn apply_selection(&mut self, wanted: Option<String>) {
+        let Some(wanted) = wanted else {
+            return;
+        };
+        let index = self
+            .store
+            .borrow()
+            .lines(self.panel)
+            .iter()
+            .position(|l| l.value.as_deref() == Some(wanted.as_str()));
+        match index {
+            Some(index) => {
+                self.selected = index;
+                self.follow();
+            }
+            // Pas encore dans le contenu : réessayé au prochain contenu.
+            None => {
+                self.store
+                    .borrow_mut()
+                    .selections
+                    .insert(self.panel, wanted);
+            }
+        }
+    }
+
+    /// Nom de la touche, comme les manifestes la déclarent (`left`, `f2`, `ctrl+d`…).
+    fn key_name(combo: &KeyCombo) -> String {
+        combo.to_string().to_lowercase()
+    }
+
     fn row_at(&self, y: f32) -> Option<usize> {
         let offset = y - self.bounds.y - self.padding();
         if offset < 0.0 {
@@ -317,6 +369,7 @@ impl PanelView for PluginPanelView {
     }
 
     fn prepare(&mut self, text: &mut TextSystem, cx: &PanelContext<'_>) {
+        let wanted = self.store.borrow_mut().selections.remove(&self.panel);
         let generation = {
             let mut store = self.store.borrow_mut();
             if store.known.insert(self.panel) {
@@ -326,6 +379,7 @@ impl PanelView for PluginPanelView {
         };
         let key = (generation, self.settings.clone(), theme_key(cx.theme));
         if self.shaped_generation.as_ref() == Some(&key) {
+            self.apply_selection(wanted);
             return;
         }
         let style = self.style();
@@ -368,6 +422,7 @@ impl PanelView for PluginPanelView {
             self.move_selection(1);
         }
         self.shaped_generation = Some(key);
+        self.apply_selection(wanted);
     }
 
     fn draw<'a>(&'a self, layer: &mut Layer<'a>, cx: &PanelContext<'_>) {
@@ -419,6 +474,27 @@ impl PanelView for PluginPanelView {
     }
 
     fn key(&mut self, combo: &KeyCombo) -> ViewAction {
+        // Touches déclarées par le panneau : au plugin, avec la ligne choisie.
+        let name = Self::key_name(combo);
+        let declared = self
+            .store
+            .borrow()
+            .kind_keys
+            .get(&self.kind)
+            .is_some_and(|keys| keys.iter().any(|k| k.eq_ignore_ascii_case(&name)));
+        if declared {
+            let value = self
+                .store
+                .borrow()
+                .lines(self.panel)
+                .get(self.selected)
+                .and_then(|l| l.value.clone());
+            self.store
+                .borrow_mut()
+                .keys
+                .push((self.panel, self.kind.clone(), name, value));
+            return ViewAction::Handled;
+        }
         if combo.modifiers != cupride_core::keymap::Modifiers::NONE {
             return ViewAction::Ignored;
         }

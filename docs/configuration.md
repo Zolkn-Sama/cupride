@@ -132,6 +132,7 @@ notification le signale.
 | Option | Valeurs | Défaut | Effet |
 |---|---|---|---|
 | `ignored` | `"dim"`, `"hide"`, `"show"` | `"dim"` | Fichiers ignorés par `.gitignore` et `.ignore` dans l'explorateur : en gris, masqués, ou comme les autres. Le dossier `.git` n'est jamais affiché. |
+| `panel` | type de panneau | `""` | Explorateur fourni par un plugin, par son type de panneau : `"fichiers.arbre"` pour l'explorateur écrit en plugin ([`plugins/fichiers`](../plugins/fichiers)). Vide, ou plugin absent : l'explorateur intégré. `explorer show` et `explorer reveal` utilisent celui choisi. |
 
 ### `[window]`
 

@@ -144,6 +144,7 @@ pub struct PluginHost {
     grants: Grants,
     vars: PathVars,
     clipboard: Option<SharedClipboard>,
+    config: Arc<BTreeMap<String, String>>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -215,6 +216,7 @@ impl PluginHost {
             grants: Grants::default(),
             vars: PathVars::default(),
             clipboard: None,
+            config: Arc::new(BTreeMap::new()),
         }
     }
 
@@ -466,6 +468,8 @@ impl PluginHost {
                 project: self.vars.project.clone(),
                 clipboard: self.clipboard.clone(),
                 panels: std::collections::BTreeSet::new(),
+                config: Arc::clone(&self.config),
+                watches: Vec::new(),
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -588,7 +592,8 @@ impl PluginHost {
         self.plugins.get(name).map(|p| &p.state)
     }
 
-    /// Événement de l'IDE, transmis aux plugins chargés qui s'y sont abonnés.
+    /// Événement de l'IDE, transmis aux plugins chargés qui s'y sont abonnés. Les fichiers
+    /// changés ne vont qu'aux plugins qui surveillent leur dossier.
     pub fn dispatch(&mut self, event: &PluginEvent) {
         let names: Vec<String> = self
             .plugins
@@ -598,12 +603,50 @@ impl PluginHost {
             .map(|p| p.manifest.name.clone())
             .collect();
         let limit = self.limits.call;
-        let event = event.to_guest();
         for name in names {
+            let event = match event {
+                PluginEvent::FilesChanged(paths) => {
+                    let watches = self
+                        .plugins
+                        .get(&name)
+                        .and_then(|p| p.instance.as_ref())
+                        .map(|(store, _)| store.data().watches.clone())
+                        .unwrap_or_default();
+                    let paths: Vec<String> = paths
+                        .iter()
+                        .filter(|p| watches.iter().any(|w| p.starts_with(w)))
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    if paths.is_empty() {
+                        continue;
+                    }
+                    guest::Event::FilesChanged(paths)
+                }
+                other => other.to_guest(),
+            };
             let _ = self.call(&name, limit, |store, guest| {
-                guest.call_on_event(store, event)
+                guest.call_on_event(store, &event)
             });
         }
+    }
+
+    /// Configuration de l'IDE lue par les plugins : `section.option` → valeur TOML.
+    pub fn set_config(&mut self, config: BTreeMap<String, String>) {
+        self.config = Arc::new(config);
+        for plugin in self.plugins.values_mut() {
+            if let Some((store, _)) = &mut plugin.instance {
+                store.data_mut().config = Arc::clone(&self.config);
+            }
+        }
+    }
+
+    /// Dossiers surveillés pour les plugins chargés.
+    pub fn watched_dirs(&self) -> Vec<PathBuf> {
+        self.plugins
+            .values()
+            .filter_map(|p| p.instance.as_ref())
+            .flat_map(|(store, _)| store.data().watches.iter().cloned())
+            .collect()
     }
 
     /// Un panneau `kind` du plugin s'ouvre dans l'IDE (ou change de taille) : le plugin est
@@ -624,6 +667,21 @@ impl PluginHost {
         let limit = self.limits.call;
         self.call(plugin, limit, |store, guest| {
             guest.call_panel_opened(store, panel, kind)
+        })
+    }
+
+    /// Touche déclarée par un panneau du plugin, avec la valeur de la ligne choisie.
+    pub fn panel_key(
+        &mut self,
+        plugin: &str,
+        panel: u64,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), CallError> {
+        let limit = self.limits.call;
+        let value = value.map(ToOwned::to_owned);
+        self.call(plugin, limit, |store, guest| {
+            guest.call_panel_key(store, panel, key, value.as_deref())
         })
     }
 
@@ -767,7 +825,7 @@ fn trap_reason(error: &wasmtime::Error, limit: Duration) -> String {
 }
 
 /// Événement de l'IDE pour les plugins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginEvent {
     /// Document ouvert.
     Opened(u64),
@@ -779,6 +837,10 @@ pub enum PluginEvent {
     Changed(u64),
     /// Document actif changé.
     FocusChanged(Option<u64>),
+    /// Fichiers ou dossiers changés sur le disque.
+    FilesChanged(Vec<PathBuf>),
+    /// Montrer ce fichier ou ce dossier.
+    Reveal(PathBuf),
 }
 
 impl PluginEvent {
@@ -790,16 +852,25 @@ impl PluginEvent {
             Self::Closed(_) => "closed",
             Self::Changed(_) => "changed",
             Self::FocusChanged(_) => "focus-changed",
+            Self::FilesChanged(_) => "files-changed",
+            Self::Reveal(_) => "reveal",
         }
     }
 
-    fn to_guest(self) -> guest::Event {
+    fn to_guest(&self) -> guest::Event {
         match self {
-            Self::Opened(id) => guest::Event::Opened(id),
-            Self::Saved(id) => guest::Event::Saved(id),
-            Self::Closed(id) => guest::Event::Closed(id),
-            Self::Changed(id) => guest::Event::Changed(id),
-            Self::FocusChanged(id) => guest::Event::FocusChanged(id),
+            Self::Opened(id) => guest::Event::Opened(*id),
+            Self::Saved(id) => guest::Event::Saved(*id),
+            Self::Closed(id) => guest::Event::Closed(*id),
+            Self::Changed(id) => guest::Event::Changed(*id),
+            Self::FocusChanged(id) => guest::Event::FocusChanged(*id),
+            Self::FilesChanged(paths) => guest::Event::FilesChanged(
+                paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
+            ),
+            Self::Reveal(path) => guest::Event::Reveal(path.to_string_lossy().into_owned()),
         }
     }
 }

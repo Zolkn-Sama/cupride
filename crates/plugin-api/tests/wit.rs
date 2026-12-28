@@ -34,6 +34,7 @@ fn interfaces_de_l_api() {
         "panels",
         "ui",
         "files",
+        "config",
         "clipboard",
         "guest",
     ] {
@@ -46,6 +47,7 @@ fn interfaces_de_l_api() {
         "on-event",
         "panel-opened",
         "panel-activated",
+        "panel-key",
         "deactivate",
     ] {
         assert!(

@@ -48,6 +48,8 @@ pub(crate) struct Plugins {
     bindings: Vec<(String, String)>,
     grants_path: Option<PathBuf>,
     started: bool,
+    /// Configuration déjà donnée aux plugins.
+    config: Option<cupride_core::config::Config>,
 }
 
 impl std::fmt::Debug for Plugins {
@@ -68,6 +70,7 @@ impl Plugins {
             bindings: Vec::new(),
             grants_path: None,
             started: false,
+            config: None,
         }
     }
 
@@ -106,7 +109,11 @@ impl Plugins {
 }
 
 /// Ce qu'un manifeste déclare : nom du plugin, commandes, panneaux (nom, titre).
-type Declared = (String, Vec<PluginCommand>, Vec<(String, String)>);
+type Declared = (
+    String,
+    Vec<PluginCommand>,
+    Vec<(String, String, Vec<String>)>,
+);
 
 /// Commande du noyau pour une commande de plugin.
 fn decl(command: &PluginCommand) -> PluginCommandDecl {
@@ -164,6 +171,7 @@ impl App {
                 self.editor.notify(Level::Warning, error.to_string());
             }
         }
+        self.sync_plugin_config();
         let manifests: Vec<Declared> = self
             .plugins
             .host
@@ -172,7 +180,7 @@ impl App {
                 let panels = m
                     .panels
                     .iter()
-                    .map(|p| (p.name.clone(), p.title.clone()))
+                    .map(|p| (p.name.clone(), p.title.clone(), p.keys.clone()))
                     .collect();
                 (m.name.clone(), m.commands.clone(), panels)
             })
@@ -181,8 +189,10 @@ impl App {
             for command in commands {
                 self.register_plugin_command(&plugin, &command);
             }
-            for (name, title) in panels {
+            for (name, title, keys) in panels {
                 self.register_plugin_panel(&plugin, &name, &title);
+                let kind = format!("{plugin}.{name}");
+                self.plugin_panels.borrow_mut().set_kind_keys(&kind, keys);
             }
         }
         self.apply_plugin_bindings();
@@ -222,6 +232,7 @@ impl App {
         if !self.plugins.started {
             return;
         }
+        self.sync_plugin_config();
         let events: Vec<Event> = self
             .plugins
             .events
@@ -255,6 +266,32 @@ impl App {
             };
             self.plugins.host.dispatch(&event);
         }
+        self.apply_plugin_effects();
+    }
+
+    /// Configuration effective donnée aux plugins (`config.get`), après chaque changement.
+    fn sync_plugin_config(&mut self) {
+        if self.plugins.config.as_ref() == Some(self.editor.config()) {
+            return;
+        }
+        self.plugins.config = Some(self.editor.config().clone());
+        let user = self
+            .editor
+            .config_path()
+            .and_then(|p| std::fs::read_to_string(p).ok());
+        self.plugins
+            .host
+            .set_config(cupride_core::config::effective_values(user.as_deref()));
+    }
+
+    /// Montrer ce chemin : aux plugins abonnés à `reveal` (explorateur d'un plugin).
+    pub(super) fn reveal_in_plugins(&mut self, path: &std::path::Path) {
+        if !self.plugins.started {
+            return;
+        }
+        self.plugins
+            .host
+            .dispatch(&PluginEvent::Reveal(path.to_path_buf()));
         self.apply_plugin_effects();
     }
 
@@ -325,6 +362,7 @@ impl App {
                 Effect::RegisterPanel { .. }
                 | Effect::Status { .. }
                 | Effect::PanelContent { .. }
+                | Effect::PanelSelect { .. }
                 | Effect::PanelTitle { .. } => {
                     self.apply_plugin_ui_effect(effect);
                 }
@@ -363,6 +401,11 @@ impl App {
                     .borrow_mut()
                     .set_content(cupride_core::layout::PanelId::new(panel), lines);
             }
+            Effect::PanelSelect { panel, value, .. } => {
+                self.plugin_panels
+                    .borrow_mut()
+                    .select(cupride_core::layout::PanelId::new(panel), value);
+            }
             Effect::PanelTitle { panel, title, .. } => {
                 self.plugin_panels
                     .borrow_mut()
@@ -389,7 +432,8 @@ impl App {
         }
         let opened = self.plugin_panels.borrow_mut().take_opened();
         let activated = self.plugin_panels.borrow_mut().take_activated();
-        if opened.is_empty() && activated.is_empty() {
+        let keys = self.plugin_panels.borrow_mut().take_keys();
+        if opened.is_empty() && activated.is_empty() && keys.is_empty() {
             return false;
         }
         let documents = self.plugins.snapshot(&self.editor);
@@ -397,6 +441,16 @@ impl App {
         for (panel, kind) in opened {
             if let Some((plugin, name)) = kind.split_once('.')
                 && let Err(error) = self.plugins.host.panel_opened(plugin, panel.get(), name)
+            {
+                self.editor.notify(Level::Error, error.to_string());
+            }
+        }
+        for (panel, kind, key, value) in keys {
+            if let Some((plugin, _)) = kind.split_once('.')
+                && let Err(error) =
+                    self.plugins
+                        .host
+                        .panel_key(plugin, panel.get(), &key, value.as_deref())
             {
                 self.editor.notify(Level::Error, error.to_string());
             }
@@ -422,6 +476,8 @@ impl App {
         }
         let roots = &self.editor.config().plugins.paths;
         let mut dirs: Vec<PathBuf> = roots.iter().filter(|d| d.is_dir()).cloned().collect();
+        // Dossiers que les plugins surveillent (`files.watch`).
+        dirs.extend(self.plugins.host.watched_dirs());
         dirs.extend(
             self.plugins
                 .host
@@ -438,6 +494,12 @@ impl App {
         if !self.plugins.started {
             return;
         }
+        let documents = self.plugins.snapshot(&self.editor);
+        self.plugins.host.set_documents(documents);
+        self.plugins
+            .host
+            .dispatch(&PluginEvent::FilesChanged(changed.to_vec()));
+        self.apply_plugin_effects();
         let roots = self.editor.config().plugins.paths.clone();
         let touched: BTreeSet<String> = self
             .plugins

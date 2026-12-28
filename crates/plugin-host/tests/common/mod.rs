@@ -74,6 +74,8 @@ pub fn component_in(guest: &Guest<'_>, extra: Option<(&str, &str)>) -> Vec<u8> {
   (func (export "{GUEST}|panel-opened_post"))
   (func (export "{GUEST}|panel-activated") (param i64 i32 i32))
   (func (export "{GUEST}|panel-activated_post"))
+  (func (export "{GUEST}|panel-key") (param i64 i32 i32 i32 i32 i32))
+  (func (export "{GUEST}|panel-key_post"))
   (func (export "{GUEST}|deactivate"))
   (func (export "{GUEST}|deactivate_post"))
   {data}

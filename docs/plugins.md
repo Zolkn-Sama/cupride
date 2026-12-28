@@ -237,6 +237,31 @@ peut remplir que ses propres panneaux ouverts.
 `ui.set-status("etat", "…")` place l'élément `<plugin>.etat` de la barre d'état ; l'utilisateur
 l'affiche en l'ajoutant à `[status_bar] left` ou `right` (`"bonjour.etat"`).
 
+## L'explorateur, écrit en plugin
+
+L'explorateur de fichiers existe aussi en plugin, [`plugins/fichiers`](../plugins/fichiers), pour
+prouver que l'API suffit : il n'utilise que l'API publique, sans passe-droit (arborescence lue à
+la demande avec `files.list-dir`, fichiers ignorés, `files.watch` pour suivre le disque, touches
+du panneau, `panels.select`, événement `reveal`, et les commandes `file open` et `explorer …` de
+l'IDE pour ouvrir, renommer et mettre à la corbeille, que les documents ouverts suivent). Pour
+l'utiliser à la place de l'explorateur intégré :
+
+```sh
+cargo build --release -p cupride-plugin-fichiers --target wasm32-unknown-unknown
+cargo run -p cupride-plugin-pack -- \
+    target/wasm32-unknown-unknown/release/cupride_plugin_fichiers.wasm -o plugins/fichiers/plugin.wasm
+```
+
+```toml
+[plugins]
+paths = ["/chemin/vers/cupride/plugins"]
+
+[explorer]
+panel = "fichiers.arbre"
+```
+
+puis `plugin grant fichiers` (lecture du projet, commandes de l'IDE).
+
 ## Ce que l'hôte fournit
 
 | Interface | Rôle | Permission |
@@ -244,9 +269,10 @@ l'affiche en l'ajoutant à `[status_bar] left` ou `right` (`"bonjour.etat"`).
 | `log` | Écrire dans le journal de l'IDE (cible `cupride_plugins::<plugin>`). | — |
 | `commands` | Enregistrer les commandes du plugin (nom, description, arguments, raccourci par défaut) ; exécuter une ligne de commande de l'IDE. | `commands` pour exécuter |
 | `documents` | Lister les documents ouverts, lire leur texte, leurs lignes et leurs sélections ; appliquer des remplacements (une modification annulable) ; ouvrir un fichier. | `documents.write` pour modifier ou ouvrir |
-| `panels` | Déclarer un type de panneau ; fournir son contenu (lignes de texte stylées, sélectionnables) et son titre. | — |
+| `panels` | Déclarer un type de panneau ; fournir son contenu (lignes de texte stylées, sélectionnables) et son titre ; choisir une ligne. | — |
 | `ui` | Notifications ; éléments de la barre d'état. | — |
-| `files` | Lire, écrire, lister des fichiers. | `files`, avec une portée (dossiers) |
+| `files` | Lire, écrire, lister des fichiers (avec les fichiers ignorés par `.gitignore`), dossier du projet, surveiller des dossiers (`files-changed`). | `files`, avec une portée (dossiers) |
+| `config` | Lire les options de la configuration de l'IDE, telles qu'elles s'appliquent. | — |
 | `clipboard` | Lire et remplacer le texte du presse-papiers. | `clipboard` |
 
 Les noms donnés par un plugin sont toujours préfixés par l'hôte : la commande `format` du plugin
@@ -267,9 +293,10 @@ L'interface `guest` est appelée par l'hôte :
 |---|---|
 | `activate(api-version)` | Au chargement : enregistrer commandes et panneaux. Une erreur désactive le plugin. |
 | `run-command(name, arguments)` | Une commande du plugin est exécutée (palette, raccourci, ligne de commande, CLI externe). |
-| `on-event(event)` | Un événement auquel le plugin s'est abonné : document ouvert, enregistré, fermé, modifié ; document actif changé. |
+| `on-event(event)` | Un événement auquel le plugin s'est abonné : document ouvert, enregistré, fermé, modifié ; document actif changé ; fichiers surveillés changés ; fichier à montrer (`reveal`). |
 | `panel-opened(panel, kind)` | Un panneau du plugin s'ouvre ou change de taille. |
 | `panel-activated(panel, value)` | Entrée ou double clic sur une ligne sélectionnable d'un panneau du plugin. |
+| `panel-key(panel, key, value)` | Une touche déclarée par le panneau (`keys = ["left", "f2", "delete"]` dans `[[panel]]`), avec la valeur de la ligne choisie. |
 | `deactivate()` | Avant le déchargement. |
 
 Chaque appel a une durée et une mémoire limitées : un plugin bloqué ou trop gourmand est arrêté
