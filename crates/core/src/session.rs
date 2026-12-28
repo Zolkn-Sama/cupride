@@ -31,6 +31,9 @@ pub struct Session {
     /// sessions).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakpoints: Option<Vec<crate::debug::breakpoints::SavedBreakpoint>>,
+    /// Expressions surveillées ; `None` : celles en cours sont gardées.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watches: Option<Vec<String>>,
 }
 
 /// Défilement d'une vue d'éditeur : première ligne visible (fractionnaire) et décalage horizontal,
@@ -219,6 +222,7 @@ impl Editor {
             version: SESSION_VERSION,
             workspace,
             breakpoints: Some(self.debug.breakpoints().save()),
+            watches: Some(self.debug_watch_expressions()),
         }
     }
 
@@ -231,6 +235,9 @@ impl Editor {
         let mut workspace = session.workspace;
         if let Some(breakpoints) = session.breakpoints {
             self.restore_breakpoints(breakpoints);
+        }
+        if let Some(watches) = session.watches {
+            self.restore_watches(watches);
         }
         let mut problems = Vec::new();
         let mut bindings = Vec::new();

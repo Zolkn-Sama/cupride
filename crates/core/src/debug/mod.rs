@@ -8,17 +8,19 @@
 pub mod adapters;
 pub mod breakpoints;
 pub mod configs;
+pub mod inspect;
 
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub use cupride_dap::Waker;
 use cupride_dap::{Connection, Session, SessionEvent, SourceBreakpoint, StartOptions, State};
+pub use cupride_dap::{State as SessionState, Waker};
 
 pub use adapters::{AdapterSpec, adapter_for};
 pub use breakpoints::{Breakpoint, Breakpoints, SavedBreakpoint};
 pub use configs::{DEBUG_FILE, DebugConfig, DebugFile, Request, Variables};
+pub use inspect::{VariableRow, expression_at};
 
 use crate::editor::Editor;
 use crate::notifications::Level;
@@ -26,6 +28,22 @@ use crate::notifications::Level;
 /// Lance un adaptateur : programme de `spec` (`${port}` déjà remplacé), dans le dossier
 /// `cwd`, avec le réveil. Remplaçable pour les tests.
 pub type Launcher = Box<dyn FnMut(&AdapterSpec, &Path, Waker) -> io::Result<Connection> + Send>;
+
+/// Début des types des panneaux du débogueur.
+pub const PANEL_PREFIX: &str = "debug.";
+/// Panneau de la pile d'appels.
+pub const PANEL_STACK: &str = "debug.pile";
+/// Panneau des variables.
+pub const PANEL_VARIABLES: &str = "debug.variables";
+/// Panneau des expressions surveillées.
+pub const PANEL_WATCH: &str = "debug.surveillance";
+/// Panneau de la console de débogage.
+pub const PANEL_CONSOLE: &str = "debug.console";
+
+/// Largeur des panneaux latéraux du débogueur, en part de la fenêtre.
+const SIDE_WIDTH: f32 = 0.25;
+/// Hauteur de la console de débogage, en part de la fenêtre.
+const CONSOLE_HEIGHT: f32 = 0.3;
 
 /// Lignes de la console gardées.
 const CONSOLE_LINES: usize = 5_000;
@@ -83,6 +101,8 @@ pub struct Debugger {
     breakpoints: Breakpoints,
     /// Relancer la dernière configuration dès la fin de la session en cours.
     restart: bool,
+    /// Expressions surveillées, évaluations en attente, arbre des variables.
+    pub(crate) inspection: inspect::Inspection,
     /// Change à chaque modification visible (pour redessiner les panneaux).
     generation: u64,
 }
@@ -121,6 +141,7 @@ impl Default for Debugger {
             console: Vec::new(),
             breakpoints: Breakpoints::default(),
             restart: false,
+            inspection: inspect::Inspection::default(),
             generation: 0,
         }
     }
@@ -527,6 +548,7 @@ impl Editor {
             session.select_frame(id);
         }
         self.reveal_execution_point();
+        self.evaluate_watches();
         self.debug.touch();
     }
 
@@ -549,6 +571,26 @@ impl Editor {
         };
         self.show_document(id);
         let _ = self.goto(line, column);
+    }
+
+    /// Affiche les panneaux du débogueur : variables, expressions surveillées et pile à côté de
+    /// l'explorateur, console en bas. Le focus reste sur le panneau actif.
+    pub fn open_debug_panels(&mut self) {
+        let previous = self.active_panel();
+        for kind in [PANEL_VARIABLES, PANEL_WATCH, PANEL_STACK] {
+            self.show_side_panel(kind, SIDE_WIDTH);
+        }
+        self.show_bottom_panel(PANEL_CONSOLE, CONSOLE_HEIGHT);
+        if let Some(previous) = previous {
+            self.focus_panel(previous);
+        }
+    }
+
+    /// Les panneaux du débogueur sont-ils ouverts ?
+    pub fn debug_panels_open(&self) -> bool {
+        self.workspace()
+            .panels()
+            .any(|p| p.kind().as_str().starts_with(PANEL_PREFIX))
     }
 
     /// Termine la session en cours. Erreur s'il n'y en a pas.
@@ -637,7 +679,10 @@ impl Editor {
                     }
                 }
                 self.reveal_execution_point();
+                self.evaluate_watches();
             }
+            SessionEvent::Evaluated { token } => self.evaluated(token),
+            SessionEvent::Continued => self.debug.inspection.hover = None,
             SessionEvent::Terminated { reason } => match reason {
                 Some(reason) => {
                     self.debug.print(ConsoleKind::Error, &reason);
@@ -653,11 +698,7 @@ impl Editor {
                     }
                 }
             },
-            SessionEvent::Ready
-            | SessionEvent::Continued
-            | SessionEvent::Breakpoints
-            | SessionEvent::Variables
-            | SessionEvent::Evaluated { .. } => {}
+            SessionEvent::Ready | SessionEvent::Breakpoints | SessionEvent::Variables => {}
         }
     }
 }
@@ -834,6 +875,107 @@ mod tests {
         assert_eq!(fake_commands(&received)[..2], ["initialize", "launch"]);
         editor.debug_stop().unwrap();
         wait_until(&mut editor, |e| !e.debugger().is_active());
+    }
+
+    #[test]
+    fn inspection() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("main.c");
+        std::fs::write(&program, "int x = 1;\nint y = x;\nreturn y;\n").unwrap();
+        let program = program.canonicalize().unwrap();
+        let mut editor = Editor::new();
+        fake(&mut editor, program.clone());
+        editor.debug_watch("x * 2");
+        editor.debug_watch("erreur");
+        editor.debug_watch("x * 2");
+        assert_eq!(editor.debugger().watches().len(), 2, "pas de doublon");
+        assert!(editor.debug_evaluate("x").is_err(), "sans session");
+        editor.toggle_breakpoint(&program, 1);
+        editor.debug_start(&config("/a.out")).unwrap();
+        wait_until(&mut editor, |e| {
+            e.debugger().watches().iter().all(|(_, r)| r.is_some())
+        });
+        let watches = editor.debugger().watches();
+        assert_eq!(watches[0].1.unwrap().unwrap().value, "x * 2 = 84");
+        assert_eq!(watches[1].1.unwrap().unwrap_err(), "expression invalide");
+
+        // Arbre : la portée bon marché dépliée, la coûteuse repliée ; `v` se déplie.
+        let names = |rows: &[VariableRow]| {
+            rows.iter()
+                .map(|r| {
+                    format!(
+                        "{}{}{}",
+                        "  ".repeat(r.depth as usize),
+                        r.name,
+                        if r.open { "▾" } else { "" }
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        wait_until(&mut editor, |e| {
+            e.debug
+                .session
+                .as_ref()
+                .is_some_and(|s| s.variables(10).is_some())
+        });
+        let rows = editor.debug_variable_tree();
+        assert_eq!(names(&rows), ["Locals▾", "  x", "  v", "Registres"]);
+        assert!(rows[2].expandable && !rows[1].expandable);
+        editor.debug_toggle_variable("Locals/v");
+        editor.debug_toggle_variable("Registres");
+        assert!(editor.debug_variable_tree()[2].loading);
+        wait_until(&mut editor, |e| {
+            e.debug
+                .session
+                .as_ref()
+                .is_some_and(|s| s.variables(11).is_some() && s.variables(99).is_some())
+        });
+        let rows = editor.debug_variable_tree();
+        assert_eq!(
+            names(&rows),
+            ["Locals▾", "  x", "  v▾", "    [0]", "Registres▾", "  pc"]
+        );
+        editor.debug_toggle_variable("Locals");
+        assert_eq!(
+            names(&editor.debug_variable_tree()),
+            ["Locals", "Registres▾", "  pc"]
+        );
+
+        // Console.
+        editor.debug_evaluate("x + 1").unwrap();
+        wait_until(&mut editor, |e| {
+            e.debugger()
+                .console()
+                .last()
+                .is_some_and(|l| l.kind == ConsoleKind::Result)
+        });
+        let console = editor.debugger().console();
+        assert_eq!(console[console.len() - 2].text, "› x + 1");
+        assert_eq!(console[console.len() - 1].text, "x + 1 = 84");
+
+        // Survol de `x` à la ligne 2.
+        let document = editor.load(&program).unwrap();
+        let offset = "int x = 1;\nint y = ".len();
+        assert!(editor.debug_hover(document, offset));
+        wait_until(&mut editor, |e| e.debugger().hover_value().is_some());
+        let (_, at, range, text) = editor.debugger().hover_value().unwrap();
+        assert_eq!((at, range.len(), text.as_str()), (offset, 1, "x = x = 84"));
+        // Sur un nombre : rien à évaluer.
+        assert!(!editor.debug_hover(document, "int x = ".len()));
+
+        // Session : les expressions surveillées sont gardées.
+        let session = editor.capture_session();
+        assert_eq!(
+            session.watches.as_deref(),
+            Some(&["x * 2".to_owned(), "erreur".to_owned()][..])
+        );
+        assert!(editor.debug_unwatch(1) && !editor.debug_unwatch(5));
+        editor.debug_stop().unwrap();
+        wait_until(&mut editor, |e| !e.debugger().is_active());
+        assert!(
+            editor.debugger().watches()[0].1.is_none(),
+            "plus de session"
+        );
     }
 
     fn fake_commands(received: &cupride_dap::fake::Received) -> Vec<String> {

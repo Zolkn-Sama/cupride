@@ -42,6 +42,7 @@ use winit::monitor::MonitorHandle;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
+mod debug;
 mod find;
 mod hover;
 mod overlays;
@@ -237,6 +238,8 @@ pub(crate) struct App {
     plugins: plugins::Plugins,
     /// Contenu des panneaux des plugins, partagé par les vues de toutes les fenêtres.
     plugin_panels: cupride_ui::SharedPluginPanels,
+    /// Ce que montrent les panneaux du débogueur : génération du débogueur, panneaux.
+    debug_panels_shown: Option<(u64, Vec<PanelId>)>,
     /// Paquets installés et opérations en cours.
     packages: packages::Packages,
 }
@@ -379,6 +382,7 @@ impl App {
             task_panels: HashMap::new(),
             plugins: plugins::Plugins::new(),
             plugin_panels: cupride_ui::PluginPanels::shared(),
+            debug_panels_shown: None,
             packages: packages::Packages::new(Some(packages_proxy)),
         }
     }
@@ -1798,6 +1802,10 @@ impl App {
         if self.pump_plugin_panels() {
             self.request_redraw();
         }
+        // État du débogueur changé par une commande (point d'arrêt, expression surveillée…).
+        if self.refresh_debug_panels(false) {
+            self.request_redraw();
+        }
     }
 }
 
@@ -1831,6 +1839,8 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Debug => {
                 if self.editor.poll_debug() {
                     self.after_any_command(Instant::now());
+                    self.refresh_debug_panels(false);
+                    self.refresh_tooltip();
                     self.redraw_all();
                 }
             }
@@ -1879,6 +1889,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.refresh_monitors(event_loop, true);
         self.sync_windows(event_loop);
         // Manifestes seulement : les plugins sont chargés à leur premier déclencheur.
+        self.register_debug_panels();
         self.start_plugins();
         self.load_installed_packages(&[]);
         self.refresh_packages();

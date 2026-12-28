@@ -111,3 +111,25 @@ appelant choisi dans la pile est surligné plus discrètement.
 Les chemins sont comparés une fois les liens symboliques résolus. L'adaptateur, lui, compare les
 points d'arrêt au chemin noté par le compilateur : un projet ouvert par un lien symbolique peut
 avoir des points d'arrêt que l'adaptateur ne pose pas (`breakpoint list` le montre).
+
+## Inspection
+
+À la première session, les panneaux du débogueur s'ouvrent (`debug panels` les rouvre) :
+
+- **Pile d'appels** : la raison de l'arrêt et le thread, puis les cadres (fonction, fichier,
+  ligne) ; choisir un cadre (Entrée, double clic, ou `debug frame <n>`) montre ses variables et
+  sa ligne.
+- **Variables** : les portées du cadre choisi (locales, arguments…), dépliées sauf celles que
+  l'adaptateur dit coûteuses (registres) ; une variable composée (structure, tableau, objet) se
+  déplie d'un choix, et ses enfants sont demandés à l'adaptateur. Ce qui est déplié le reste
+  d'un arrêt à l'autre.
+- **Surveillance** : les expressions surveillées (`debug watch <expression>`, ou la dernière
+  ligne du panneau), réévaluées à chaque arrêt et à chaque choix de cadre ; Suppr retire celle
+  choisie. Elles sont gardées dans la session du projet.
+- **Console de débogage** : sortie du programme (`stdout`, `stderr` en rouge) et de
+  l'adaptateur, arrêts et fins de session, et **évaluation** : `debug eval <expression>` (ou la
+  dernière ligne du panneau) écrit l'expression puis son résultat. La syntaxe est celle de
+  l'adaptateur (`lldb` accepte aussi ses commandes).
+
+**Au survol**, pendant une pause, la souris arrêtée sur une variable (ou un accès à un membre :
+`self.items`, `p->x`) montre sa valeur dans l'infobulle, avec son type.
