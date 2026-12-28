@@ -10,6 +10,34 @@ La description complète, avec la documentation de chaque type et de chaque fonc
 fichier [`crates/plugin-api/wit/cupride.wit`](../crates/plugin-api/wit/cupride.wit). Les outils
 des auteurs de plugins (`wit-bindgen`, `cargo component`) en génèrent les liaisons.
 
+## Manifeste
+
+Chaque plugin est un dossier avec un manifeste `plugin.toml` et son composant :
+
+```toml
+name = "bonjour"            # minuscules, chiffres et tirets : préfixe de ses commandes
+version = "1.0.0"
+api = "0.1.0"               # version de l'API pour laquelle il est construit
+description = "Dit bonjour"
+component = "plugin.wasm"   # relatif au dossier (valeur par défaut)
+```
+
+## Isolation et limites
+
+Chaque plugin a sa propre mémoire et sa propre instance ; aucun ne voit les autres ni l'IDE
+autrement que par l'API.
+
+| Limite | Valeur | Dépassée |
+|---|---|---|
+| Mémoire | 64 Mio par plugin | plugin désactivé |
+| Durée d'un appel (commande, événement…) | 1 s | appel interrompu, plugin désactivé |
+| Durée de l'activation | 5 s | plugin désactivé |
+
+Un plugin qui plante (instruction invalide, texte non UTF-8, pile épuisée…), se bloque ou dépasse
+ses limites est désactivé : son instance est libérée, une notification en donne la raison, et
+l'IDE continue normalement. Les interruptions sont faites par un thread qui ne se réveille que
+pendant un appel : un plugin inactif ne coûte aucun CPU.
+
 ## Version et compatibilité
 
 Version actuelle de l'API : **0.1.0**. Elle est déclarée dans le WIT
