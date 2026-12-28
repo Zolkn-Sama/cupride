@@ -17,6 +17,7 @@ members = [
     "crates/pkg",
     "examples/plugins/bonjour",
     "plugins/fichiers",
+    "plugins/bibliotheque",
     "tools/plugin-pack",
     "tools/registry",
     "tools/repl",

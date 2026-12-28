@@ -1035,6 +1035,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cupride-plugin-bibliotheque"
+version = "0.1.0"
+dependencies = [
+ "cupride-plugin-sdk",
+]
+
+[[package]]
 name = "cupride-plugin-bonjour"
 version = "0.1.0"
 dependencies = [
@@ -1088,6 +1095,8 @@ dependencies = [
  "anyhow",
  "cupride-core",
  "cupride-pkg",
+ "cupride-plugin-host",
+ "cupride-plugin-pack",
  "getrandom 0.4.3",
  "serde",
  "toml",

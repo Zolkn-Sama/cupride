@@ -64,7 +64,7 @@ impl ClipboardAccess for PluginClipboard {
 
 /// Plugins de l'application.
 pub(crate) struct Plugins {
-    host: PluginHost,
+    pub(super) host: PluginHost,
     /// Événements du noyau, transmis aux plugins.
     events: Option<Receiver<Event>>,
     /// Texte des documents déjà copié pour les plugins, par révision.

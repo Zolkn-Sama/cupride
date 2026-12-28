@@ -1,0 +1,30 @@
+[package]
+name = "bibliotheque"
+version = "0.1.0"
+kind = "plugin"
+description = "Bibliothèque de paquets : nouveautés, populaires, catégories, recherche, fiches, installation en un clic"
+authors = ["CuprIDE"]
+license = "MIT OR Apache-2.0"
+category = "outils"
+keywords = ["paquets", "découverte"]
+api = "0.1.0"
+
+[plugin]
+component = "plugin.wasm"
+
+[plugin.permissions]
+commands = true
+
+[[plugin.command]]
+name = "ouvrir"
+description = "Ouvre la bibliothèque des paquets"
+
+[[plugin.command]]
+name = "chercher"
+description = "Cherche dans la bibliothèque des paquets"
+arguments = [{ name = "texte", help = "Texte cherché" }]
+
+[[plugin.panel]]
+name = "parcourir"
+title = "Bibliothèque"
+keys = ["left", "backspace"]
