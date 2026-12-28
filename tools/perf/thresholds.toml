@@ -1,0 +1,14 @@
+# Seuils des mesures de performance (cupride-perf --check). Les objectifs du projet, avec une
+# tolérance pour le bruit des machines partagées de la CI (--tolerance la remplace).
+tolerance = 2.0
+
+# Noyau, sans interface (fichier de 10 000 lignes ouvert et analysé).
+core_startup_ms = 100.0
+core_memory_mb = 50.0
+core_idle_cpu_percent = 1.0
+typing_p99_ms = 4.0
+
+# Application : de son lancement à la première image, puis au repos.
+app_startup_ms = 100.0
+app_memory_mb = 150.0
+app_idle_cpu_percent = 1.0

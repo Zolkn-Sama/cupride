@@ -238,6 +238,8 @@ pub(crate) struct App {
     plugins: plugins::Plugins,
     /// Contenu des panneaux des plugins, partagé par les vues de toutes les fenêtres.
     plugin_panels: cupride_ui::SharedPluginPanels,
+    /// Mode mesure : rend compte à la première image présentée.
+    perf: Option<crate::perf::Probe>,
     /// Ce que montrent les panneaux du débogueur : génération du débogueur, panneaux.
     debug_panels_shown: Option<(u64, Vec<PanelId>)>,
     /// Paquets installés et opérations en cours.
@@ -245,6 +247,11 @@ pub(crate) struct App {
 }
 
 impl App {
+    /// Mode mesure : la première image présentée rend compte.
+    pub(crate) fn set_perf_probe(&mut self, probe: Option<crate::perf::Probe>) {
+        self.perf = probe;
+    }
+
     pub(crate) fn new(
         mut editor: Editor,
         proxy: EventLoopProxy<AppEvent>,
@@ -383,6 +390,7 @@ impl App {
             plugins: plugins::Plugins::new(),
             plugin_panels: cupride_ui::PluginPanels::shared(),
             debug_panels_shown: None,
+            perf: None,
             packages: packages::Packages::new(Some(packages_proxy)),
         }
     }
@@ -1790,6 +1798,9 @@ impl App {
         state.window.pre_present_notify();
         state.surface.present(gpu, frame);
         state.stamp = Stamp::of(&self.editor, id, self.look);
+        if let Some(probe) = self.perf.take() {
+            probe.first_frame();
+        }
         if let Some(start) = self.pending_input.take() {
             self.latency.record(start.elapsed());
         }

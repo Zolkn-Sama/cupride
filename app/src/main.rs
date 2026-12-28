@@ -8,6 +8,7 @@ mod file_index;
 mod input;
 mod latency;
 mod logging;
+mod perf;
 mod project_worker;
 mod redraw;
 mod remote;
@@ -20,6 +21,8 @@ use cupride_core::notifications::Level;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 fn main() -> anyhow::Result<()> {
+    // Mode mesure (cupride-perf --app) : le démarrage se compte d'ici.
+    let probe = perf::Probe::from_env();
     // La ligne de commande d'abord : --help et --version n'ouvrent ni journal ni fenêtre.
     let builtins = cupride_core::command::builtin_registry();
     let launch = match cli::parse(std::env::args_os().skip(1), |g| builtins.has_group(g)) {
@@ -162,6 +165,7 @@ fn main() -> anyhow::Result<()> {
         None => tracing::warn!("instance unique indisponible : cette instance reste seule"),
     }
     let mut app = app::App::new(editor, event_loop.create_proxy(), remote);
+    app.set_perf_probe(probe);
     if launch.wait {
         // Sans instance existante, ce processus est l'éditeur : il s'arrête quand les fichiers
         // attendus sont fermés, comme un éditeur de terminal (pour Git).
