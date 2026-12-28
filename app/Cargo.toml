@@ -15,6 +15,7 @@ clap.workspace = true
 cupride-core.workspace = true
 cupride-ipc.workspace = true
 cupride-pkg.workspace = true
+cupride-registry.workspace = true
 cupride-plugin-host.workspace = true
 cupride-render.workspace = true
 cupride-terminal.workspace = true

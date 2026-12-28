@@ -163,12 +163,76 @@ fn install(
     }
 }
 
+/// `pkg publish`, dans le thread : archive signée et entrée d'index préparées, puis la marche
+/// à suivre.
+fn publish(
+    manager: &Manager,
+    dir: Option<PathBuf>,
+    key_id: &str,
+    archives: Option<&str>,
+    out: &mut Outcome,
+) {
+    let Some(dir) = dir else {
+        return out.error("pkg publish : dossier du paquet attendu (aucun projet ouvert)");
+    };
+    let data = manager
+        .root()
+        .parent()
+        .map(ToOwned::to_owned)
+        .unwrap_or_default();
+    let (key, created) =
+        match cupride_registry::author_key(&data.join("keys").join(format!("{key_id}.key"))) {
+            Ok(key) => key,
+            Err(error) => return out.error(format!("clé de l'auteur : {error:#}")),
+        };
+    let text = std::fs::read_to_string(dir.join(cupride_pkg::MANIFEST_FILE)).unwrap_or_default();
+    let name = cupride_pkg::PackageManifest::parse(&text)
+        .map(|m| m.name)
+        .unwrap_or_default();
+    let index = manager.cached_index().unwrap_or_default();
+    let existing = index.package(&name).cloned();
+    let target = data.join("publications").join(&name);
+    match cupride_registry::publish(
+        &dir,
+        &target,
+        &key,
+        key_id,
+        archives,
+        existing,
+        &cupride_registry::today(),
+    ) {
+        Ok(publication) => {
+            let m = &publication.manifest;
+            let mut lines = vec![
+                format!("{} {} prêt à publier :", m.name, m.version),
+                format!("  archive : {}", publication.archive.display()),
+                format!("  entrée d'index : {}", publication.entry.display()),
+                "Pour publier : déposer l'archive à son adresse, puis proposer l'entrée par une pull request sur le dépôt de l'index (packages/).".to_owned(),
+            ];
+            if created {
+                lines.push(format!(
+                    "Nouvelle clé « {key_id} » : ajouter `{key_id} = \"{}\"` à keys.toml dans la même pull request.",
+                    key.public_hex()
+                ));
+            }
+            for warning in publication.warnings {
+                lines.push(format!("attention : {warning}"));
+            }
+            out.info(lines.join("\n"));
+        }
+        Err(error) => out.error(format!("pkg publish : {error:#}")),
+    }
+}
+
 /// Fait une opération `pkg …`, dans le thread.
 fn run(manager: &Manager, action: PackageAction) -> Outcome {
     let mut out = Outcome {
         mutating: !matches!(
             action,
-            PackageAction::List | PackageAction::Info(_) | PackageAction::Search(_)
+            PackageAction::List
+                | PackageAction::Info(_)
+                | PackageAction::Search(_)
+                | PackageAction::Publish { .. }
         ),
         ..Outcome::default()
     };
@@ -235,6 +299,11 @@ fn run(manager: &Manager, action: PackageAction) -> Outcome {
                 lines.join("\n")
             });
         }
+        PackageAction::Publish {
+            dir,
+            key_id,
+            archives,
+        } => publish(manager, dir, &key_id, archives.as_deref(), &mut out),
         PackageAction::Info(name) => {
             let index = manager
                 .update_index()
@@ -314,7 +383,10 @@ impl App {
         };
         let read_only = matches!(
             action,
-            PackageAction::List | PackageAction::Info(_) | PackageAction::Search(_)
+            PackageAction::List
+                | PackageAction::Info(_)
+                | PackageAction::Search(_)
+                | PackageAction::Publish { .. }
         );
         if self.packages.busy && !read_only {
             self.editor.notify(

@@ -931,6 +931,7 @@ dependencies = [
  "cupride-ipc",
  "cupride-pkg",
  "cupride-plugin-host",
+ "cupride-registry",
  "cupride-render",
  "cupride-terminal",
  "cupride-ui",

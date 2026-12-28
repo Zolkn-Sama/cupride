@@ -353,3 +353,149 @@ pub fn new_key() -> anyhow::Result<(AuthorKey, String)> {
     let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
     Ok((AuthorKey::from_secret(secret), hex))
 }
+
+/// Publication préparée : l'archive à déposer et l'entrée d'index à proposer.
+#[derive(Debug, Clone)]
+pub struct Publication {
+    /// Manifeste du paquet publié.
+    pub manifest: PackageManifest,
+    /// Archive signée, à publier à l'adresse de l'entrée.
+    pub archive: PathBuf,
+    /// Entrée d'index (`packages/<nom>.toml`), versions précédentes comprises.
+    pub entry: PathBuf,
+    /// Empreinte de l'archive.
+    pub sha256: String,
+    /// Avertissements de la vérification.
+    pub warnings: Vec<String>,
+}
+
+/// Prépare la publication du paquet `source` dans `out` : vérification, empaquetage,
+/// signature, et entrée d'index complétée de la nouvelle version (`existing` : l'entrée
+/// actuelle du registre). `archive_url` : adresse où l'archive sera déposée (sinon son nom).
+pub fn publish(
+    source: &Path,
+    out: &Path,
+    key: &AuthorKey,
+    key_id: &str,
+    archive_url: Option<&str>,
+    existing: Option<Entry>,
+    date: &str,
+) -> anyhow::Result<Publication> {
+    let work = out.join(".construction");
+    let manifest = assemble(source, &work)?;
+    let warnings = validate(&manifest, &work)?;
+    let mut entry = existing.unwrap_or_default();
+    ensure!(
+        entry.get(&manifest.version).is_none(),
+        "{} {} est déjà publié : changer la version dans {MANIFEST_FILE}",
+        manifest.name,
+        manifest.version
+    );
+    let archive = pack(&work).map_err(anyhow::Error::msg)?;
+    let _ = std::fs::remove_dir_all(&work);
+    let file = format!("{}-{}.tar.gz", manifest.name, manifest.version);
+    let sha = sha256_hex(&archive);
+    let url = archive_url.map_or_else(
+        || file.clone(),
+        |base| format!("{}/{file}", base.trim_end_matches('/')),
+    );
+    entry.releases.push(Release::from_manifest(
+        &manifest,
+        &url,
+        &sha,
+        &key.sign(&sha),
+        key_id,
+        date,
+        manifest.permissions(),
+    ));
+    std::fs::create_dir_all(out.join("packages"))?;
+    let archive_path = out.join(&file);
+    std::fs::write(&archive_path, &archive)?;
+    let entry_path = out.join("packages").join(format!("{}.toml", manifest.name));
+    std::fs::write(&entry_path, toml::to_string(&entry)?)?;
+    Ok(Publication {
+        manifest,
+        archive: archive_path,
+        entry: entry_path,
+        sha256: sha,
+        warnings,
+    })
+}
+
+/// Recalcule `snapshot.toml` d'un index (après la fusion d'une entrée) ; renvoie le nombre de
+/// paquets. Chaque entrée doit être valide.
+pub fn snapshot(index: &Path) -> anyhow::Result<usize> {
+    let mut packages = BTreeMap::new();
+    let dir = index.join(cupride_pkg::PACKAGES_DIR);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .with_context(|| format!("{}", dir.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    files.sort();
+    for file in files {
+        let name = file
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        ensure!(
+            cupride_pkg::valid_name(&name),
+            "{} : nom de paquet invalide",
+            file.display()
+        );
+        let bytes = std::fs::read(&file)?;
+        let text = std::str::from_utf8(&bytes).with_context(|| format!("{}", file.display()))?;
+        let _: Entry = toml::from_str(text).with_context(|| format!("{}", file.display()))?;
+        packages.insert(name, sha256_hex(&bytes));
+    }
+    let count = packages.len();
+    #[derive(serde::Serialize)]
+    struct Snapshot {
+        packages: BTreeMap<String, String>,
+    }
+    std::fs::write(
+        index.join(cupride_pkg::SNAPSHOT_FILE),
+        toml::to_string(&Snapshot { packages })?,
+    )?;
+    Ok(count)
+}
+
+/// Date du jour (AAAA-MM-JJ, UTC).
+pub fn today() -> String {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400) as i64;
+    // Jours depuis 1970 → date civile (algorithme de Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Clé d'auteur du fichier `path`, créée (et gardée) si elle n'existe pas encore. Renvoie la
+/// clé et vrai si elle vient d'être créée.
+pub fn author_key(path: &Path) -> anyhow::Result<(AuthorKey, bool)> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let key = AuthorKey::from_secret_hex(&text)
+            .with_context(|| format!("{} : clé secrète invalide", path.display()))?;
+        return Ok((key, false));
+    }
+    let (key, secret) = new_key()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, secret)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok((key, true))
+}

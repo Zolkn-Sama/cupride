@@ -140,4 +140,13 @@ pub enum PackageAction {
     Info(String),
     /// Revenir à la version précédente.
     Rollback(String),
+    /// Préparer la publication d'un paquet (dossier source, projet par défaut).
+    Publish {
+        /// Dossier du paquet.
+        dir: Option<std::path::PathBuf>,
+        /// Identifiant de la clé de l'auteur.
+        key_id: String,
+        /// Adresse où les archives seront déposées.
+        archives: Option<String>,
+    },
 }
