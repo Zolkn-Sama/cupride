@@ -1,0 +1,29 @@
+# Revue automatique des pull requests sur le dépôt de l'index du registre CuprIDE.
+# Copier ce dossier à la racine du dépôt de l'index.
+name: Vérification de l'index
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Index
+    runs-on: ubuntu-latest
+    steps:
+      - name: Index proposé
+        uses: actions/checkout@v4
+        with:
+          path: proposed
+      - name: Index fusionné
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cupride-registry
+        run: cargo install --locked --git https://github.com/Zolkn-Sama/cupride cupride-registry
+      - name: Empreintes, signatures, versions publiées intactes, archives
+        run: cupride-registry check proposed --base base --archives

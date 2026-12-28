@@ -148,10 +148,21 @@ pub fn verify(
             actual,
         });
     }
+    verify_signature(package, release, public_key)
+}
+
+/// Vérifie la signature de `release` (sur son empreinte) par la clé publique `public_key`
+/// (hexadécimal) de l'auteur, sans l'archive : pour la revue de l'index.
+pub fn verify_signature(
+    package: &str,
+    release: &Release,
+    public_key: Option<&str>,
+) -> Result<(), InstallError> {
     let refused = |reason: &str| InstallError::Signature {
         package: package.to_owned(),
         reason: reason.to_owned(),
     };
+    let actual = release.sha256.to_lowercase();
     let key = public_key
         .ok_or_else(|| refused(&format!("clé « {} » inconnue du registre", release.key)))?;
     let key = unhex::<32>(key)

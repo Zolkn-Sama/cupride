@@ -15,6 +15,7 @@ cupride-pkg.workspace = true
 cupride-plugin-host.workspace = true
 cupride-plugin-pack.workspace = true
 getrandom.workspace = true
+semver.workspace = true
 serde.workspace = true
 toml.workspace = true
 

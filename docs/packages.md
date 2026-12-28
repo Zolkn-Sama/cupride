@@ -274,3 +274,40 @@ commande `pkg install`.
    `pkg update`.
 
 Sans l'IDE, `cupride-registry build` fait la même préparation pour une série de paquets.
+
+## Modération
+
+Le registre est un dépôt Git : **toute publication passe par une pull request** sur l'index,
+revue par ses mainteneurs. `registry/index-template/` contient ce qu'il faut copier à la racine
+du dépôt de l'index : la vérification automatique des pull requests
+(`.github/workflows/check.yml`), les mainteneurs à qui la revue est demandée (`CODEOWNERS`) et le
+modèle de pull request (ce que l'auteur vérifie, ce que les mainteneurs revoient).
+
+La vérification automatique, `cupride-registry check <index> --base <index fusionné>
+[--archives]`, refuse :
+
+- un `snapshot.toml` dont les empreintes ne correspondent pas aux entrées, ou une entrée
+  invalide ;
+- une version signée par une clé absente de `keys.toml`, ou dont la signature est fausse ;
+- une version publiée deux fois, **modifiée** ou **supprimée** par rapport à l'index fusionné :
+  une version publiée est immuable, seul son retrait est permis ;
+- avec `--archives`, une version ajoutée dont l'archive est introuvable, ou dont l'empreinte ou
+  la signature ne correspondent pas.
+
+Elle liste les versions ajoutées et retirées. Les mainteneurs lisent ensuite les sources du
+paquet et jugent ses permissions ; après la fusion, `cupride-registry snapshot <index>` si
+l'entrée a été retouchée.
+
+### Retirer une version compromise
+
+```sh
+cupride-registry yank <index> nuit 1.0.0 clé de l'autrice compromise
+```
+
+La version est marquée retirée (`yanked`, avec sa raison) et les empreintes recalculées ; le
+retrait est proposé comme toute modification, par une pull request. Une version retirée n'est
+plus jamais installée, ni choisie par la résolution. Les utilisateurs qui l'ont installée en sont
+avertis à la lecture suivante de l'index (au lancement de CuprIDE, ou par `pkg update`), avec la
+raison et ce qu'il faut faire (`pkg update <paquet>` vers la dernière version non retirée, sinon
+`pkg remove <paquet>`) ; `pkg list` la marque « retiré du registre ». Rien n'est désinstallé sans
+eux.

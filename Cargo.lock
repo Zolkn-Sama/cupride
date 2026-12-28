@@ -1099,6 +1099,7 @@ dependencies = [
  "cupride-plugin-host",
  "cupride-plugin-pack",
  "getrandom 0.4.3",
+ "semver",
  "serde",
  "toml",
 ]

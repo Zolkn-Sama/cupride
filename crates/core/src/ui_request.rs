@@ -140,6 +140,12 @@ pub enum PackageAction {
     Info(String),
     /// Revenir à la version précédente.
     Rollback(String),
+    /// Relire l'index du registre au lancement, sans message (hors ligne : le cache), pour
+    /// signaler les versions installées retirées ; puis suggérer les paquets de `suggest`.
+    Refresh {
+        /// Projet pour lequel suggérer des paquets.
+        suggest: Option<std::path::PathBuf>,
+    },
     /// Suggérer les paquets de langage des fichiers du projet `project` (`automatic` : à
     /// l'ouverture, silencieux sans suggestion).
     Suggest {
