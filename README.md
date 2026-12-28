@@ -166,7 +166,10 @@ text layout
 | `crates/render/` | `cupride-render` | Rendu GPU (`wgpu`) : surfaces, rectangles, texte (`cosmic-text`, `glyphon`) |
 | `crates/ui/` | `cupride-ui` | Interface : vue de l'éditeur, ligne de commande, palette, ouverture rapide, barre d'état, notifications, thèmes |
 | `tools/repl/` | `cupride-repl` | Éditeur en console pour tester le noyau |
+| `crates/terminal/` | `cupride-terminal` | Terminal intégré : pseudo-terminal, émulation, sessions, liens |
+| `crates/plugin-api/` | `cupride-plugin-api` | API des plugins : interfaces WIT versionnées, règles de compatibilité |
 | `docs/commands.md` | | Référence des commandes |
+| `docs/plugins.md` | | API des plugins et règles de compatibilité |
 
 Les autres crates (`syntax`, `lsp`, `terminal`, `ipc`, `plugin-api`, `plugin-host`, `pkg`) sont ajoutées à leur phase.
 
