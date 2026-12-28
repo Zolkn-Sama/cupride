@@ -22,6 +22,33 @@ use super::App;
 /// Fichier des permissions accordées, dans le dossier `plugins/` des données.
 const GRANTS_FILE: &str = "grants.toml";
 
+/// Fichier des plugins désactivés par l'utilisateur, dans le dossier `plugins/` des données.
+const STATE_FILE: &str = "state.toml";
+
+/// Plugins désactivés, gardés entre les sessions.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct SavedState {
+    #[serde(default)]
+    disabled: BTreeSet<String>,
+}
+
+impl SavedState {
+    fn load(path: &std::path::Path) -> Self {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, path: &std::path::Path) -> Result<(), String> {
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
+        }
+        std::fs::write(path, text).map_err(|e| format!("{} : {e}", path.display()))
+    }
+}
+
 /// Presse-papiers du système prêté aux plugins.
 struct PluginClipboard(Box<dyn Clipboard>);
 
@@ -47,6 +74,8 @@ pub(crate) struct Plugins {
     /// Raccourcis par défaut des plugins.
     bindings: Vec<(String, String)>,
     grants_path: Option<PathBuf>,
+    state_path: Option<PathBuf>,
+    state: SavedState,
     started: bool,
     /// Configuration déjà donnée aux plugins.
     config: Option<cupride_core::config::Config>,
@@ -69,6 +98,8 @@ impl Plugins {
             languages: BTreeSet::new(),
             bindings: Vec::new(),
             grants_path: None,
+            state_path: None,
+            state: SavedState::default(),
             started: false,
             config: None,
         }
@@ -135,6 +166,10 @@ impl App {
         self.plugins.started = true;
         let data = self.editor.data_dir().map(|d| d.join("plugins"));
         self.plugins.grants_path = data.as_ref().map(|d| d.join(GRANTS_FILE));
+        self.plugins.state_path = data.as_ref().map(|d| d.join(STATE_FILE));
+        if let Some(path) = &self.plugins.state_path {
+            self.plugins.state = SavedState::load(path);
+        }
         if let Some(path) = &self.plugins.grants_path {
             match Grants::load(path) {
                 Ok(grants) => self.plugins.host.set_grants(grants),
@@ -172,6 +207,10 @@ impl App {
             }
         }
         self.sync_plugin_config();
+        // Plugins désactivés lors d'une session précédente : ils le restent.
+        for name in self.plugins.state.disabled.clone() {
+            self.plugins.host.disable_by_user(&name);
+        }
         let manifests: Vec<Declared> = self
             .plugins
             .host
@@ -594,6 +633,7 @@ impl App {
                 Ok(p) => Err(format!("{plugin} n'a pas la permission {p}")),
             },
             PluginAction::Enable(name) => {
+                self.plugins.state.disabled.remove(&name);
                 if host.enable(&name) {
                     Ok(format!("{name} réactivé"))
                 } else {
@@ -602,6 +642,7 @@ impl App {
             }
             PluginAction::Disable(name) => {
                 if host.disable_by_user(&name) {
+                    self.plugins.state.disabled.insert(name.clone());
                     Ok(format!("{name} désactivé"))
                 } else {
                     Err(format!("plugin inconnu : « {name} »"))
@@ -620,7 +661,12 @@ impl App {
                 Err(error) => Err(error.to_string()),
             },
         };
-        // Les accords sont gardés entre les sessions.
+        // Plugins désactivés et accords : gardés entre les sessions.
+        if let Some(path) = &self.plugins.state_path
+            && let Err(error) = self.plugins.state.save(path)
+        {
+            self.editor.notify(Level::Warning, error);
+        }
         if let Some(path) = &self.plugins.grants_path
             && let Err(error) = self.plugins.host.grants().save(path)
         {

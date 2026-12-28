@@ -229,3 +229,36 @@ fn panneaux_ouverts_seulement() {
         ]
     );
 }
+
+#[test]
+fn desactiver_reactiver_et_mesures() {
+    let mut host = host();
+    // 2 pages de mémoire en plus à l'activation : la mémoire mesurée les compte.
+    let bytes = component(&Guest {
+        activate: "i32.const 2 memory.grow drop i32.const 16",
+        ..Guest::default()
+    });
+    host.load_bytes(manifest("mesure", "0.1.0"), &bytes)
+        .unwrap();
+    assert!(
+        host.memory("mesure") >= 3 << 16,
+        "{}",
+        host.memory("mesure")
+    );
+    let (_, _, state, load_time) = host.plugins().next().unwrap();
+    assert_eq!(state, &PluginState::Active);
+    assert!(load_time > Duration::ZERO);
+    // Désactivé : déchargé, plus de mémoire, ses commandes refusées.
+    assert!(host.disable_by_user("mesure"));
+    assert_eq!(host.memory("mesure"), 0);
+    assert!(matches!(
+        host.run_command("mesure", "x", &[]),
+        Err(CallError::Disabled { reason, .. }) if reason.contains("utilisateur")
+    ));
+    // Réactivé : rechargé à sa prochaine commande.
+    assert!(host.enable("mesure"));
+    assert_eq!(host.state("mesure"), Some(&PluginState::Installed));
+    assert_eq!(host.run_command("mesure", "x", &[]), Ok(None));
+    assert_eq!(host.state("mesure"), Some(&PluginState::Active));
+    assert!(!host.enable("inconnu") && !host.disable_by_user("inconnu"));
+}
