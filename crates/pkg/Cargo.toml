@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 ed25519-dalek.workspace = true
 flate2.workspace = true
+pubgrub.workspace = true
 semver.workspace = true
 rustls.workspace = true
 serde.workspace = true
