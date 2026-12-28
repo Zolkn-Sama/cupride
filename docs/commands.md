@@ -750,16 +750,3 @@ Exemples :
 layout save "revue de code"
 layout load écriture
 ```
-
-## `pkg` — paquets
-
-| Commande | Description | Issue |
-|---|---|---|
-| `pkg install <paquet>` | Installe un paquet et ses dépendances | PKG |
-| `pkg remove <paquet>` | Désinstalle un paquet | PKG |
-| `pkg update [paquet]` | Met à jour un paquet, ou tous | PKG |
-| `pkg search <texte>` | Cherche dans le registre | PKG |
-| `pkg list` | Liste les paquets installés | PKG |
-| `pkg info <paquet>` | Affiche le détail d'un paquet | PKG |
-| `pkg rollback <paquet>` | Revient à la version précédente | PKG |
-| `pkg publish` | Vérifie, empaquette et signe un paquet pour le registre | PKG |
