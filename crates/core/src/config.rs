@@ -151,6 +151,15 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Journal du trafic avec les serveurs (cible cupride_lsp::trafic du journal), pour le débogage.
 # trace = false
 
+[terminal]
+# Shell du terminal intégré. Vide : celui de l'utilisateur ($SHELL, lancé en shell de connexion,
+# sous Linux et macOS ; %ComSpec% sous Windows). Sinon un programme, cherché dans le PATH,
+# par exemple "pwsh", "fish" ou "/bin/bash".
+# shell = ""
+
+# Arguments du shell, par exemple ["-l"] pour un shell de connexion choisi ci-dessus.
+# shell_args = []
+
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
 # indent_style = "tabs"
@@ -411,6 +420,16 @@ impl Default for LspConfig {
     }
 }
 
+/// Section `[terminal]` : terminal intégré.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct TerminalConfig {
+    /// Shell lancé ; vide : celui de l'utilisateur.
+    pub shell: String,
+    /// Arguments du shell.
+    pub shell_args: Vec<String>,
+}
+
 /// Section `[session]` : espace de travail entre deux lancements.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -572,6 +591,8 @@ pub struct Config {
     pub window: WindowConfig,
     /// Section `[lsp]`.
     pub lsp: LspConfig,
+    /// Section `[terminal]`.
+    pub terminal: TerminalConfig,
     /// Sections `[languages.<Nom>]`, par nom de langage.
     pub languages: BTreeMap<String, LanguageConfig>,
     /// Section `[keys]` : touches → ligne de commande (vide pour retirer un raccourci).
@@ -579,7 +600,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 12] = [
+const KNOWN_KEYS: [(&str, &[&str]); 13] = [
     (
         "editor",
         &[
@@ -617,6 +638,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 12] = [
     ("explorer", &["ignored"]),
     ("window", &["quit_on_last_close", "wayland_placement"]),
     ("lsp", &["enabled", "trace"]),
+    ("terminal", &["shell", "shell_args"]),
     ("keys", &[]),
 ];
 
@@ -847,6 +869,16 @@ mod tests {
     fn position_en_caracteres() {
         assert_eq!(line_column("é = x", 5), (1, 5));
         assert_eq!(line_column("a\nbc", 3), (2, 2));
+    }
+
+    #[test]
+    fn shell_du_terminal() {
+        let loaded = parse_str("[terminal]\nshell = \"pwsh\"\nshell_args = [\"-NoLogo\"]\n");
+        assert!(loaded.error.is_none());
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.config.terminal.shell, "pwsh");
+        assert_eq!(loaded.config.terminal.shell_args, ["-NoLogo"]);
+        assert_eq!(parse_str("").config.terminal, TerminalConfig::default());
     }
 
     #[test]
