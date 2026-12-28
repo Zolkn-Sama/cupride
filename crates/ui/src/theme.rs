@@ -329,6 +329,27 @@ impl Themes {
         problems
     }
 
+    /// Ajoute le thème du fichier `path` sous l'identifiant `id` (thème d'un paquet).
+    /// Renvoie les problèmes à signaler.
+    pub fn load_file(&mut self, path: &Path, id: &str) -> Vec<String> {
+        let id = id.to_lowercase();
+        let result = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| self.parse(&text, &id));
+        match result {
+            Ok(parsed) => {
+                let problems = parsed
+                    .warnings
+                    .into_iter()
+                    .map(|w| format!("thème {} : {w}", path.display()))
+                    .collect();
+                self.themes.insert(id, parsed.theme);
+                problems
+            }
+            Err(error) => vec![format!("thème {} ignoré : {error}", path.display())],
+        }
+    }
+
     /// Thème d'identifiant `id` (sans tenir compte de la casse).
     pub fn get(&self, id: &str) -> Option<&Theme> {
         self.themes.get(&id.to_lowercase())

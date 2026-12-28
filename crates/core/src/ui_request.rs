@@ -37,6 +37,8 @@ pub enum UiRequest {
     },
     /// Gérer les plugins (`plugin …`).
     Plugin(PluginAction),
+    /// Gérer les paquets (`pkg …`).
+    Package(PackageAction),
     /// Lancer une tâche dans un terminal.
     RunTask(TaskRun),
     /// Agir sur le terminal du panneau `panel`.
@@ -109,4 +111,33 @@ pub enum PluginAction {
     Disable(String),
     /// Recharger un plugin depuis son dossier (développement).
     Reload(String),
+}
+
+/// Gestion des paquets, faite par l'application en arrière-plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageAction {
+    /// Installer des paquets (`nom` ou `nom@versions`) ; `yes` : permissions acceptées.
+    Install {
+        /// Paquets demandés.
+        names: Vec<String>,
+        /// Permissions des plugins acceptées.
+        yes: bool,
+    },
+    /// Mettre à jour l'index, puis ces paquets (tous si vide).
+    Update {
+        /// Paquets à mettre à jour.
+        names: Vec<String>,
+        /// Permissions des nouvelles versions acceptées.
+        yes: bool,
+    },
+    /// Désinstaller un paquet.
+    Remove(String),
+    /// Chercher dans le registre.
+    Search(String),
+    /// Paquets installés.
+    List,
+    /// Fiche d'un paquet.
+    Info(String),
+    /// Revenir à la version précédente.
+    Rollback(String),
 }

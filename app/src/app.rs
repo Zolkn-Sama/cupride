@@ -45,6 +45,7 @@ use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 mod find;
 mod hover;
 mod overlays;
+mod packages;
 mod pickers;
 mod plugins;
 mod terminals;
@@ -236,6 +237,8 @@ pub(crate) struct App {
     plugins: plugins::Plugins,
     /// Contenu des panneaux des plugins, partagé par les vues de toutes les fenêtres.
     plugin_panels: cupride_ui::SharedPluginPanels,
+    /// Paquets installés et opérations en cours.
+    packages: packages::Packages,
 }
 
 impl App {
@@ -252,6 +255,8 @@ impl App {
             .set_waker(cupride_core::lsp::Waker::new(move || {
                 let _ = lsp_waker.send_event(AppEvent::Lsp);
             }));
+        // Les opérations sur les paquets, faites dans un thread, réveillent la boucle.
+        let packages_proxy = proxy.clone();
         // Les terminaux intégrés réveillent la boucle quand leur processus écrit.
         let terminal_waker = proxy.clone();
         let terminals = cupride_ui::Terminals::shared(cupride_terminal::Waker::new(move || {
@@ -367,6 +372,7 @@ impl App {
             task_panels: HashMap::new(),
             plugins: plugins::Plugins::new(),
             plugin_panels: cupride_ui::PluginPanels::shared(),
+            packages: packages::Packages::new(Some(packages_proxy)),
         }
     }
 
@@ -1818,6 +1824,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             AppEvent::Terminal => self.poll_terminals(),
+            AppEvent::Packages => self.packages_done(),
             AppEvent::SyntaxParsed => {
                 if self.editor.poll_syntax() {
                     self.redraw_all();
@@ -1854,6 +1861,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.sync_windows(event_loop);
         // Manifestes seulement : les plugins sont chargés à leur premier déclencheur.
         self.start_plugins();
+        self.load_installed_packages(&[]);
         self.after_any_command(Instant::now());
     }
 

@@ -348,6 +348,12 @@ redimensionnement.
 
 Voir [l'API des plugins](plugins.md).
 
+## `[packages]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `registry` | adresse ou dossier | registre officiel | Index des paquets : fichiers bruts d'un dépôt Git (`https://raw.githubusercontent.com/…/main`) ou dossier local. Voir [les paquets](packages.md). |
+
 ## Fichier par défaut
 
 ```toml
