@@ -5,9 +5,12 @@
 //! l'application applique après l'appel. Tout ce qui demande une permission est refusé tant que
 //! le plugin ne l'a pas (`error::denied`).
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use wasmtime::StoreLimits;
+
+use crate::permissions::{Effective, Permission};
 
 use crate::bindings::cupride::plugin::types::{Error, Level, Position, Range};
 use crate::bindings::cupride::plugin::{
@@ -78,6 +81,12 @@ impl From<Level> for NoticeLevel {
     }
 }
 
+/// Position (ligne, colonne à partir de 0, colonne en caractères).
+pub type Point = (u32, u32);
+
+/// Remplacement : plage (début, fin) et nouveau texte.
+pub type TextEdit = ((Point, Point), String);
+
 /// Ce qu'un plugin demande à l'IDE, appliqué après l'appel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
@@ -115,6 +124,32 @@ pub enum Effect {
         /// Texte.
         text: String,
     },
+    /// Exécuter cette ligne de commande de l'IDE (permission `commands`).
+    Execute {
+        /// Plugin.
+        plugin: String,
+        /// Ligne de commande.
+        line: String,
+    },
+    /// Remplacements dans un document (permission `documents.write`), en une modification
+    /// annulable, refusés si le document a changé depuis `revision`.
+    Edit {
+        /// Plugin.
+        plugin: String,
+        /// Document.
+        document: u64,
+        /// Révision sur laquelle les plages ont été calculées.
+        revision: u64,
+        /// Plages (ligne, colonne de début ; ligne, colonne de fin) et texte.
+        edits: Vec<TextEdit>,
+    },
+    /// Ouvrir ce fichier dans l'éditeur (permission `documents.write`).
+    Open {
+        /// Plugin.
+        plugin: String,
+        /// Chemin.
+        path: PathBuf,
+    },
     /// Le plugin a été désactivé (planté, bloqué, trop gourmand, incompatible).
     Disabled {
         /// Plugin.
@@ -130,7 +165,25 @@ pub(crate) struct HostState {
     pub(crate) limits: StoreLimits,
     pub(crate) documents: Arc<Documents>,
     pub(crate) effects: Vec<Effect>,
+    pub(crate) permissions: Effective,
+    /// Dossier du projet : base des chemins relatifs.
+    pub(crate) project: Option<PathBuf>,
+    pub(crate) clipboard: Option<SharedClipboard>,
 }
+
+/// Presse-papiers que l'application prête aux plugins.
+pub trait ClipboardAccess: Send {
+    /// Texte du presse-papiers.
+    fn read(&mut self) -> Option<String>;
+    /// Remplace le texte du presse-papiers.
+    fn write(&mut self, text: String) -> Result<(), String>;
+}
+
+/// Presse-papiers partagé par les plugins.
+pub type SharedClipboard = Arc<Mutex<Box<dyn ClipboardAccess>>>;
+
+/// Taille maximale d'un fichier lu par un plugin.
+const MAX_FILE: u64 = 16 << 20;
 
 impl HostState {
     fn document(&self, id: u64) -> Result<&DocumentSnapshot, Error> {
@@ -145,6 +198,28 @@ impl HostState {
     fn denied(&self, permission: &str) -> Error {
         tracing::info!(plugin = %self.plugin, permission, "accès refusé au plugin");
         Error::Denied(permission.to_owned())
+    }
+
+    /// Vérifie que le plugin a `permission`.
+    fn require(&self, permission: &Permission) -> Result<(), Error> {
+        if self.permissions.has(permission) {
+            Ok(())
+        } else {
+            Err(self.denied(&permission.to_string()))
+        }
+    }
+
+    /// Chemin réel d'un fichier que le plugin veut lire ou écrire, dans ses portées.
+    fn file(&self, path: &str, write: bool) -> Result<PathBuf, Error> {
+        let path = Path::new(path);
+        let path = match (&self.project, path.is_absolute()) {
+            (Some(project), false) => project.join(path),
+            _ => path.to_path_buf(),
+        };
+        self.permissions.check_path(&path, write).map_err(|reason| {
+            tracing::info!(plugin = %self.plugin, "accès refusé au plugin : {reason}");
+            Error::Denied(format!("files ({reason})"))
+        })
     }
 }
 
@@ -205,8 +280,13 @@ impl commands::Host for HostState {
         Ok(())
     }
 
-    fn execute(&mut self, _line: String) -> Result<String, Error> {
-        Err(self.denied("commands"))
+    fn execute(&mut self, line: String) -> Result<String, Error> {
+        self.require(&Permission::Commands)?;
+        self.effects.push(Effect::Execute {
+            plugin: self.plugin.clone(),
+            line,
+        });
+        Ok(String::new())
     }
 }
 
@@ -248,17 +328,45 @@ impl documents::Host for HostState {
             .collect())
     }
 
-    fn apply(
-        &mut self,
-        _id: u64,
-        _revision: u64,
-        _edits: Vec<documents::Edit>,
-    ) -> Result<u64, Error> {
-        Err(self.denied("documents.write"))
+    fn apply(&mut self, id: u64, revision: u64, edits: Vec<documents::Edit>) -> Result<u64, Error> {
+        self.require(&Permission::DocumentsWrite)?;
+        let current = self.document(id)?.revision;
+        if current != revision {
+            return Err(Error::Failed(format!(
+                "document modifié entre-temps (révision {current}, attendue {revision})"
+            )));
+        }
+        let point = |p: Position| (p.line, p.column);
+        let mut edits: Vec<TextEdit> = edits
+            .into_iter()
+            .map(|e| ((point(e.range.start), point(e.range.end)), e.text))
+            .collect();
+        edits.sort_by_key(|((start, _), _)| *start);
+        let overlapping = edits.windows(2).any(|w| w[0].0.1 > w[1].0.0)
+            || edits.iter().any(|((start, end), _)| start > end);
+        if overlapping {
+            return Err(Error::Invalid(
+                "plages qui se chevauchent ou inversées".to_owned(),
+            ));
+        }
+        self.effects.push(Effect::Edit {
+            plugin: self.plugin.clone(),
+            document: id,
+            revision,
+            edits,
+        });
+        Ok(revision)
     }
 
-    fn open(&mut self, _path: String) -> Result<u64, Error> {
-        Err(self.denied("documents.write"))
+    fn open(&mut self, path: String) -> Result<u64, Error> {
+        self.require(&Permission::DocumentsWrite)?;
+        let path = self.file(&path, false)?;
+        self.effects.push(Effect::Open {
+            plugin: self.plugin.clone(),
+            path,
+        });
+        // Identifiant connu une fois le fichier ouvert : `documents.active`.
+        Ok(0)
     }
 }
 
@@ -310,25 +418,62 @@ impl ui::Host for HostState {
 }
 
 impl files::Host for HostState {
-    fn read(&mut self, _path: String) -> Result<String, Error> {
-        Err(self.denied("files"))
+    fn read(&mut self, path: String) -> Result<String, Error> {
+        let path = self.file(&path, false)?;
+        let size = std::fs::metadata(&path)
+            .map_err(|e| Error::Failed(e.to_string()))?
+            .len();
+        if size > MAX_FILE {
+            return Err(Error::Failed(format!(
+                "fichier trop gros pour un plugin ({size} octets)"
+            )));
+        }
+        std::fs::read_to_string(&path).map_err(|e| Error::Failed(e.to_string()))
     }
 
-    fn write(&mut self, _path: String, _contents: String) -> Result<(), Error> {
-        Err(self.denied("files"))
+    fn write(&mut self, path: String, contents: String) -> Result<(), Error> {
+        let path = self.file(&path, true)?;
+        std::fs::write(&path, contents).map_err(|e| Error::Failed(e.to_string()))
     }
 
-    fn list_dir(&mut self, _path: String) -> Result<Vec<files::Entry>, Error> {
-        Err(self.denied("files"))
+    fn list_dir(&mut self, path: String) -> Result<Vec<files::Entry>, Error> {
+        let path = self.file(&path, false)?;
+        let mut entries: Vec<files::Entry> = std::fs::read_dir(&path)
+            .map_err(|e| Error::Failed(e.to_string()))?
+            .filter_map(Result::ok)
+            .map(|entry| files::Entry {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                directory: entry.file_type().is_ok_and(|t| t.is_dir()),
+            })
+            .collect();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
     }
 }
 
 impl clipboard::Host for HostState {
     fn read_text(&mut self) -> Result<Option<String>, Error> {
-        Err(self.denied("clipboard"))
+        self.require(&Permission::Clipboard)?;
+        let clipboard = self
+            .clipboard
+            .as_ref()
+            .ok_or_else(|| Error::Failed("presse-papiers indisponible".to_owned()))?;
+        Ok(clipboard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read())
     }
 
-    fn write_text(&mut self, _text: String) -> Result<(), Error> {
-        Err(self.denied("clipboard"))
+    fn write_text(&mut self, text: String) -> Result<(), Error> {
+        self.require(&Permission::Clipboard)?;
+        let clipboard = self
+            .clipboard
+            .as_ref()
+            .ok_or_else(|| Error::Failed("presse-papiers indisponible".to_owned()))?;
+        clipboard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .write(text)
+            .map_err(Error::Failed)
     }
 }

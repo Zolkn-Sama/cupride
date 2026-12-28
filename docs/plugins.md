@@ -22,6 +22,43 @@ description = "Dit bonjour"
 component = "plugin.wasm"   # relatif au dossier (valeur par défaut)
 ```
 
+## Permissions
+
+Un plugin déclare dans son manifeste ce dont il a besoin ; l'utilisateur le valide à
+l'installation, et peut retirer une permission ensuite (`plugins/grants.toml` du dossier de
+données). Un plugin n'a que ce qui est **déclaré et accordé** ; une révocation prend effet
+aussitôt, sans recharger le plugin.
+
+```toml
+[permissions]
+documents = "write"        # "read" (défaut) : lire ; "write" : modifier et ouvrir
+commands = true            # exécuter des commandes de l'IDE
+clipboard = true           # lire et remplacer le presse-papiers
+network = false            # réseau
+process = false            # lancer des programmes
+files = [
+    { path = "${project}" },                        # lecture du projet
+    { path = "${config}/snippets", write = true },  # lecture et écriture
+]
+```
+
+| Permission | Nom (accord, révocation) | Sans elle |
+|---|---|---|
+| Lire les documents ouverts | — (toujours) | — |
+| `documents = "write"` | `documents.write` | `documents.apply` et `documents.open` refusés |
+| `commands` | `commands` | `commands.execute` refusé |
+| `clipboard` | `clipboard` | `clipboard.*` refusé |
+| `files` | `files:<portée>`, `files+write:<portée>` | lecture (ou écriture) hors des portées refusée |
+| `network`, `process` | `network`, `process` | l'API 0.1 n'a aucune interface réseau ni processus : toujours impossible |
+
+Les portées de fichiers commencent par `${project}` (projet ouvert), `${config}` (configuration
+de CuprIDE), `${home}`, `${plugin}` (dossier du plugin, toujours lisible), ou sont absolues. Les
+chemins demandés sont résolus (liens, `..`) avant d'être comparés : on ne sort pas d'une portée.
+Un chemin relatif part du projet. Un fichier lu est limité à 16 Mio.
+
+L'hôte ne fournit que les interfaces de l'API, sans WASI : un composant qui importe autre chose
+(sockets, processus, horloge…) n'est pas chargé.
+
 ## Isolation et limites
 
 Chaque plugin a sa propre mémoire et sa propre instance ; aucun ne voit les autres ni l'IDE

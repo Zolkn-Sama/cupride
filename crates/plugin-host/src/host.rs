@@ -16,7 +16,8 @@ use wasmtime::{Config, Engine, Store, StoreLimitsBuilder};
 use crate::bindings::Plugin as Bindings;
 use crate::bindings::exports::cupride::plugin::guest;
 use crate::manifest::Manifest;
-use crate::state::{Documents, Effect, HostState};
+use crate::permissions::{Effective, Grants, PathVars, Permission};
+use crate::state::{Documents, Effect, HostState, SharedClipboard};
 
 /// Limites de chaque plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +114,9 @@ pub struct PluginHost {
     documents: Arc<Documents>,
     effects: Vec<Effect>,
     watchdog: Watchdog,
+    grants: Grants,
+    vars: PathVars,
+    clipboard: Option<SharedClipboard>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -190,7 +194,111 @@ impl PluginHost {
             documents: Arc::new(Documents::default()),
             effects: Vec::new(),
             watchdog,
+            grants: Grants::default(),
+            vars: PathVars::default(),
+            clipboard: None,
         })
+    }
+
+    /// Droits effectifs d'un plugin : déclarés dans `manifest`, accordés dans les accords.
+    fn effective(&self, manifest: &Manifest) -> Effective {
+        let vars = PathVars {
+            plugin: Some(manifest.dir.clone()),
+            ..self.vars.clone()
+        };
+        Effective::new(
+            &manifest.permissions,
+            &self.grants.of(&manifest.name),
+            &vars,
+        )
+    }
+
+    /// Permissions accordées par l'utilisateur. Les plugins chargés ont aussitôt leurs
+    /// nouveaux droits.
+    pub fn set_grants(&mut self, grants: Grants) {
+        self.grants = grants;
+        self.refresh_permissions();
+    }
+
+    /// Accords en cours, à enregistrer après un changement.
+    pub fn grants(&self) -> &Grants {
+        &self.grants
+    }
+
+    /// Accorde au plugin `plugin` toutes les permissions de son manifeste (validation par
+    /// l'utilisateur, à l'installation). Renvoie celles accordées.
+    pub fn grant_all(&mut self, plugin: &str) -> Option<Vec<Permission>> {
+        let declared: Vec<Permission> = self
+            .plugins
+            .get(plugin)?
+            .manifest
+            .permissions
+            .declared()
+            .into_iter()
+            .collect();
+        self.grants.grant(plugin, declared.clone());
+        self.refresh_permissions();
+        Some(declared)
+    }
+
+    /// Retire une permission au plugin `plugin` ; il la perd aussitôt.
+    pub fn revoke(&mut self, plugin: &str, permission: &Permission) -> bool {
+        let removed = self.grants.revoke(plugin, permission);
+        self.refresh_permissions();
+        removed
+    }
+
+    /// Permissions déclarées par le plugin, et si chacune est accordée.
+    pub fn permissions(&self, plugin: &str) -> Option<Vec<(Permission, bool)>> {
+        let loaded = self.plugins.get(plugin)?;
+        let effective = self.effective(&loaded.manifest);
+        Some(
+            loaded
+                .manifest
+                .permissions
+                .declared()
+                .into_iter()
+                .map(|p| {
+                    let granted = effective.has(&p);
+                    (p, granted)
+                })
+                .collect(),
+        )
+    }
+
+    /// Dossiers des variables des portées (`${project}`, `${config}`, `${home}`).
+    pub fn set_path_vars(&mut self, vars: PathVars) {
+        self.vars = vars;
+        self.refresh_permissions();
+    }
+
+    /// Presse-papiers prêté aux plugins qui en ont la permission.
+    pub fn set_clipboard(&mut self, clipboard: SharedClipboard) {
+        self.clipboard = Some(Arc::clone(&clipboard));
+        for loaded in self.plugins.values_mut() {
+            if let Some((store, _)) = &mut loaded.instance {
+                store.data_mut().clipboard = Some(Arc::clone(&clipboard));
+            }
+        }
+    }
+
+    /// Recalcule les droits des plugins chargés.
+    fn refresh_permissions(&mut self) {
+        let effective: Vec<(String, Effective)> = self
+            .plugins
+            .values()
+            .map(|p| (p.manifest.name.clone(), self.effective(&p.manifest)))
+            .collect();
+        for (name, rights) in effective {
+            if let Some(Loaded {
+                instance: Some((store, _)),
+                ..
+            }) = self.plugins.get_mut(&name)
+            {
+                store.data_mut().permissions = rights;
+                store.data_mut().project = self.vars.project.clone();
+            }
+        }
     }
 
     /// Charge le plugin du dossier `dir` et l'active. Un plugin qui plante ou se bloque à
@@ -237,6 +345,9 @@ impl PluginHost {
                 limits,
                 documents: Arc::clone(&self.documents),
                 effects: Vec::new(),
+                permissions: self.effective(&manifest),
+                project: self.vars.project.clone(),
+                clipboard: self.clipboard.clone(),
             },
         );
         store.limiter(|state| &mut state.limits);

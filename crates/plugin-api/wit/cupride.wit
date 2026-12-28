@@ -96,8 +96,8 @@ interface commands {
     /// Enregistre une commande du plugin. Une commande de même nom est remplacée.
     register: func(command: command) -> result<_, error>;
 
-    /// Exécute une ligne de commande de l'IDE (`file open src/main.rs`) et renvoie son message.
-    /// Demande la permission `commands`.
+    /// Exécute une ligne de commande de l'IDE (`file open src/main.rs`), juste après l'appel
+    /// en cours du plugin ; renvoie une chaîne vide. Demande la permission `commands`.
     execute: func(line: string) -> result<string, error>;
 }
 
@@ -146,10 +146,13 @@ interface documents {
     /// Applique des remplacements, en une seule modification annulable. Les plages se réfèrent
     /// au texte d'avant, ne se chevauchent pas, et sont triées. `revision` : celle sur laquelle
     /// les plages ont été calculées ; un document modifié entre-temps refuse les remplacements.
-    /// Demande la permission `documents.write`.
+    /// Appliqués juste après l'appel en cours ; renvoie `revision`. Demande la permission
+    /// `documents.write`.
     apply: func(id: document-id, revision: u64, edits: list<edit>) -> result<u64, error>;
 
-    /// Ouvre un fichier dans l'éditeur. Demande la permission `documents.write`.
+    /// Ouvre un fichier dans l'éditeur, juste après l'appel en cours (le document devient
+    /// `active`) ; renvoie 0. Demande la permission `documents.write`, et le fichier doit être
+    /// dans une portée `files` du plugin.
     open: func(path: string) -> result<document-id, error>;
 }
 
