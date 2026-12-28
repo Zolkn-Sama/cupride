@@ -13,7 +13,7 @@ use cupride_core::syntax::Highlight;
 use cupride_core::text::Selections;
 use cupride_core::text::TextBuffer;
 use cupride_render::text::{Buffer, Metrics, Shaping, Wrap, cosmic_text};
-use cupride_render::{Frame, Layer, Quad, Rect, TextItem, TextSystem};
+use cupride_render::{Color, Frame, Layer, Quad, Rect, TextItem, TextSystem};
 
 use crate::gutter::{self, BreakpointMark, Gutter, GutterMarker, MARKER_LANE, NUMBER_GAP};
 use crate::label::attrs;
@@ -251,6 +251,8 @@ pub struct EditorView {
     /// Marqueurs de la gouttière.
     markers: Vec<GutterMarker>,
     breakpoints: Vec<BreakpointMark>,
+    /// Ligne où le programme débogué est arrêté, et sa couleur.
+    execution_line: Option<(usize, Color)>,
     /// Occurrences de la recherche, triées : surlignées dans le texte.
     highlights: Arc<Vec<Range<usize>>>,
     /// Ligne du curseur principal, à la dernière préparation.
@@ -322,6 +324,7 @@ impl EditorView {
             gutter: Gutter::default(),
             markers: Vec::new(),
             breakpoints: Vec::new(),
+            execution_line: None,
             highlights: Arc::default(),
             cursor_line: 0,
             lines: HashMap::new(),
@@ -1003,6 +1006,11 @@ impl EditorView {
         }
     }
 
+    /// Ligne où le programme débogué est arrêté (surlignée de `color`), ou aucune.
+    pub fn set_execution_line(&mut self, line: Option<(usize, Color)>) {
+        self.execution_line = line;
+    }
+
     /// Remplace les points d'arrêt affichés dans la gouttière.
     pub fn set_breakpoints(&mut self, breakpoints: Vec<BreakpointMark>) {
         self.breakpoints = breakpoints;
@@ -1247,6 +1255,24 @@ impl EditorView {
                 frame
                     .quads
                     .push(Quad::new(rect.intersect(&self.bounds), theme.current_line));
+            }
+        }
+
+        // Ligne où le programme débogué est arrêté : surlignée sur toute la largeur.
+        if let Some((line, color)) = self.execution_line {
+            for row in self.rows_of_line(line) {
+                if !self.visible.contains(&row) {
+                    continue;
+                }
+                let rect = Rect::new(
+                    self.bounds.x,
+                    self.line_top(row),
+                    self.bounds.width,
+                    line_height,
+                );
+                frame
+                    .quads
+                    .push(Quad::new(rect.intersect(&self.bounds), color));
             }
         }
 
@@ -2277,6 +2303,27 @@ mod tests {
                 .iter()
                 .any(|q| q.color == theme.accent)
         );
+    }
+
+    #[test]
+    fn ligne_d_execution_surlignee() {
+        let mut text = TextSystem::new();
+        let document = Document::from_text("a\nb\nc\n");
+        let mut view = EditorView::new(ViewSettings::default(), 1.0);
+        view.set_bounds(Rect::new(0.0, 0.0, 400.0, 200.0));
+        view.prepare(&mut text, &document);
+        let color = Color::rgba(200, 150, 0, 70);
+        let theme = Theme::default();
+        let count = |view: &EditorView| {
+            view.frame(&theme, &document, false).layers[0]
+                .quads
+                .iter()
+                .filter(|q| q.color == color)
+                .count()
+        };
+        assert_eq!(count(&view), 0);
+        view.set_execution_line(Some((1, color)));
+        assert_eq!(count(&view), 1);
     }
 
     #[test]

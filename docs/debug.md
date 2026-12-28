@@ -89,3 +89,25 @@ l'adaptateur n'a pas pu le poser (pas de code à cette ligne : `breakpoint list`
 raison). Les points d'arrêt suivent leurs lignes quand le fichier est modifié, sont donnés à
 l'adaptateur à chaque changement (aussi pendant une session), et sont **gardés dans la session**
 du projet : ils sont là au prochain lancement. Les layouts nommés ne les touchent pas.
+
+## Contrôle de l'exécution
+
+| Touche | Commande | Effet |
+|---|---|---|
+| `F5` | `debug continue` | Continue jusqu'au prochain arrêt ; sans session, lance la première configuration. |
+| `F6` | `debug pause` | Met le programme en pause. |
+| `F10` | `debug next` | Ligne suivante, sans entrer dans les appels. |
+| `F11` | `debug step-in` | Entre dans l'appel. |
+| `Maj+F11` | `debug step-out` | Sort de la fonction. |
+| `Maj+F5` | `debug stop` | Termine la session. |
+| `Mod+Maj+F5` | `debug restart` | Relance (par l'adaptateur s'il le sait, sinon arrêt puis relance). |
+
+À chaque arrêt (point d'arrêt, pas, pause, exception), le fichier du cadre en haut de la pile
+est **ouvert automatiquement**, le curseur placé sur la ligne, et la ligne **surlignée** sur toute
+la largeur ; la console note la raison et l'endroit (`⏸ arrêt (breakpoint) — main.c:10 (main)`),
+et une exception est aussi notifiée. Le surlignage disparaît quand le programme repart. Un cadre
+appelant choisi dans la pile est surligné plus discrètement.
+
+Les chemins sont comparés une fois les liens symboliques résolus. L'adaptateur, lui, compare les
+points d'arrêt au chemin noté par le compilateur : un projet ouvert par un lien symbolique peut
+avoir des points d'arrêt que l'adaptateur ne pose pas (`breakpoint list` le montre).

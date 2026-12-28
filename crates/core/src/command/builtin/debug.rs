@@ -4,7 +4,7 @@
 use clap::Arg;
 
 use crate::command::{CommandDef, CommandError, CommandOutput, CommandRegistry, CommandResult};
-use crate::debug::{DEBUG_FILE, DebugConfig, Request, configs::TEMPLATE};
+use crate::debug::{Control, DEBUG_FILE, DebugConfig, Request, configs::TEMPLATE};
 use crate::editor::Editor;
 
 fn failed(message: String) -> CommandError {
@@ -86,6 +86,48 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
         "Termine la session de débogage (le programme lancé est arrêté)",
         |editor, _| {
             editor.debug_stop().map_err(failed)?;
+            Ok(CommandOutput::None)
+        },
+    ))?;
+
+    registry.register(CommandDef::new(
+        "debug",
+        "continue",
+        "Continue jusqu'au prochain arrêt ; sans session, lance la première configuration du projet",
+        |editor, _| {
+            if !editor.debugger().is_active() {
+                return start(editor, None);
+            }
+            editor.debug_control(Control::Continue).map_err(failed)?;
+            Ok(CommandOutput::None)
+        },
+    ))?;
+    for (name, control, description) in [
+        ("pause", Control::Pause, "Met le programme en pause"),
+        (
+            "next",
+            Control::StepOver,
+            "Passe à la ligne suivante, sans entrer dans les appels",
+        ),
+        ("step-in", Control::StepIn, "Entre dans l'appel de la ligne"),
+        ("step-out", Control::StepOut, "Sort de la fonction en cours"),
+    ] {
+        registry.register(CommandDef::new(
+            "debug",
+            name,
+            description,
+            move |editor, _| {
+                editor.debug_control(control).map_err(failed)?;
+                Ok(CommandOutput::None)
+            },
+        ))?;
+    }
+    registry.register(CommandDef::new(
+        "debug",
+        "restart",
+        "Relance la session (la dernière configuration lancée)",
+        |editor, _| {
+            editor.debug_restart().map_err(failed)?;
             Ok(CommandOutput::None)
         },
     ))?;
