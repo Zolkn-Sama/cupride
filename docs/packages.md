@@ -122,3 +122,27 @@ entrées dont l'empreinte a changé sont téléchargées, et chacune est vérifi
 (une entrée altérée est refusée). L'index est gardé en cache dans le dossier de données : **hors
 ligne**, la recherche, les fiches et la réinstallation depuis le cache fonctionnent, avec un
 avertissement.
+
+## Installation
+
+Avant toute installation, l'archive téléchargée est vérifiée :
+
+1. son **empreinte SHA-256** doit être celle de l'index ;
+2. la **signature ed25519** de cette empreinte doit être celle de la clé de l'auteur publiée dans
+   `keys.toml` (clé inconnue, autre clé ou signature invalide : refusé) ;
+3. une version **retirée** du registre n'est jamais installée.
+
+L'archive est ensuite extraite dans un dossier temporaire, en refusant tout ce qui sortirait du
+paquet (chemin absolu ou avec `..`, lien, fichier spécial, plus de 20 000 fichiers ou de 512 Mio) ;
+son `package.toml` doit être celui de l'index (nom, version, type). Les **permissions** d'un
+plugin sont alors montrées, et l'utilisateur les valide. Enfin le paquet est mis en place par
+deux renommages atomiques (le dossier de la version, puis la version active) : une installation
+interrompue ne laisse jamais de paquet à moitié installé.
+
+```text
+<données>/packages/
+└── java/
+    ├── 0.2.0/          version précédente, gardée pour pkg rollback
+    ├── 0.3.0/          package.toml et ses fichiers
+    └── current         « 0.3.0 »
+```
