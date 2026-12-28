@@ -3,7 +3,7 @@
 //! instance est libérée) et l'IDE continue.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
@@ -15,7 +15,7 @@ use wasmtime::{Config, Engine, Store, StoreLimitsBuilder};
 
 use crate::bindings::Plugin as Bindings;
 use crate::bindings::exports::cupride::plugin::guest;
-use crate::manifest::Manifest;
+use crate::manifest::{MANIFEST_FILE, Manifest, Trigger};
 use crate::permissions::{Effective, Grants, PathVars, Permission};
 use crate::state::{Documents, Effect, HostState, SharedClipboard};
 
@@ -87,33 +87,60 @@ pub enum CallError {
     Failed(String),
 }
 
-/// État d'un plugin chargé.
+/// État d'un plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginState {
-    /// Actif : ses commandes et ses panneaux fonctionnent.
+    /// Installé, pas encore chargé : seul son manifeste est lu, aucun coût mémoire ni CPU.
+    Installed,
+    /// Chargé et actif : ses commandes et ses panneaux fonctionnent.
     Active,
     /// Désactivé, pour cette raison.
     Disabled(String),
 }
 
-/// Plugin chargé : son manifeste, et son instance tant qu'il est actif.
-struct Loaded {
+/// Plugin installé : son manifeste, et son instance une fois chargé.
+struct Plugin {
     manifest: Manifest,
+    /// Composant fourni directement (tests, développement) ; sinon lu depuis le manifeste.
+    bytes: Option<Vec<u8>>,
     instance: Option<(Store<HostState>, Bindings)>,
     state: PluginState,
     /// Durée du chargement (compilation, instanciation, activation).
     load_time: Duration,
 }
 
-/// Hôte des plugins.
-pub struct PluginHost {
+/// Moteur WebAssembly, créé au premier plugin chargé.
+struct Runtime {
     engine: Engine,
     linker: Linker<HostState>,
+    watchdog: Watchdog,
+}
+
+impl Runtime {
+    fn new() -> Result<Self, String> {
+        let mut config = Config::new();
+        config.wasm_component_model(true);
+        config.epoch_interruption(true);
+        let engine = Engine::new(&config).map_err(|e| e.to_string())?;
+        let mut linker = Linker::new(&engine);
+        Bindings::add_to_linker::<HostState, HasSelf<HostState>>(&mut linker, |state| state)
+            .map_err(|e| e.to_string())?;
+        let watchdog = Watchdog::new(engine.clone());
+        Ok(Self {
+            engine,
+            linker,
+            watchdog,
+        })
+    }
+}
+
+/// Hôte des plugins.
+pub struct PluginHost {
+    runtime: Option<Runtime>,
     limits: Limits,
-    plugins: BTreeMap<String, Loaded>,
+    plugins: BTreeMap<String, Plugin>,
     documents: Arc<Documents>,
     effects: Vec<Effect>,
-    watchdog: Watchdog,
     grants: Grants,
     vars: PathVars,
     clipboard: Option<SharedClipboard>,
@@ -176,28 +203,24 @@ impl Watchdog {
 }
 
 impl PluginHost {
-    /// Hôte vide, avec ces limites pour chaque plugin.
-    pub fn new(limits: Limits) -> Result<Self, String> {
-        let mut config = Config::new();
-        config.wasm_component_model(true);
-        config.epoch_interruption(true);
-        let engine = Engine::new(&config).map_err(|e| e.to_string())?;
-        let mut linker = Linker::new(&engine);
-        Bindings::add_to_linker::<HostState, HasSelf<HostState>>(&mut linker, |state| state)
-            .map_err(|e| e.to_string())?;
-        let watchdog = Watchdog::new(engine.clone());
-        Ok(Self {
-            engine,
-            linker,
+    /// Hôte vide, avec ces limites pour chaque plugin. Le moteur WebAssembly n'est créé qu'au
+    /// premier plugin chargé.
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            runtime: None,
             limits,
             plugins: BTreeMap::new(),
             documents: Arc::new(Documents::default()),
             effects: Vec::new(),
-            watchdog,
             grants: Grants::default(),
             vars: PathVars::default(),
             clipboard: None,
-        })
+        }
+    }
+
+    /// Le moteur WebAssembly a-t-il été créé (au moins un plugin chargé) ?
+    pub fn runtime_started(&self) -> bool {
+        self.runtime.is_some()
     }
 
     /// Droits effectifs d'un plugin : déclarés dans `manifest`, accordés dans les accords.
@@ -290,7 +313,7 @@ impl PluginHost {
             .map(|p| (p.manifest.name.clone(), self.effective(&p.manifest)))
             .collect();
         for (name, rights) in effective {
-            if let Some(Loaded {
+            if let Some(Plugin {
                 instance: Some((store, _)),
                 ..
             }) = self.plugins.get_mut(&name)
@@ -301,20 +324,43 @@ impl PluginHost {
         }
     }
 
-    /// Charge le plugin du dossier `dir` et l'active. Un plugin qui plante ou se bloque à
-    /// l'activation est gardé, désactivé ([`Effect::Disabled`]) ; un manifeste invalide, une
-    /// API incompatible ou un composant refusé sont des erreurs.
-    pub fn load(&mut self, dir: &Path) -> Result<String, LoadError> {
-        let manifest = Manifest::load(dir).map_err(LoadError::Manifest)?;
-        let bytes = std::fs::read(&manifest.component).map_err(|e| LoadError::Component {
-            plugin: manifest.name.clone(),
-            reason: format!("{} : {e}", manifest.component.display()),
-        })?;
-        self.load_bytes(manifest, &bytes)
+    /// Installe les plugins des sous-dossiers de `dir` (ceux qui ont un `plugin.toml`) : seuls
+    /// leurs manifestes sont lus. Renvoie les plugins installés et les erreurs.
+    pub fn discover(&mut self, dir: &Path) -> (Vec<String>, Vec<LoadError>) {
+        let mut installed = Vec::new();
+        let mut errors = Vec::new();
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return (installed, errors);
+        };
+        let mut dirs: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.join(MANIFEST_FILE).is_file())
+            .collect();
+        dirs.sort();
+        for plugin in dirs {
+            match Manifest::load(&plugin)
+                .map_err(LoadError::Manifest)
+                .and_then(|m| self.install(m))
+            {
+                Ok(name) => installed.push(name),
+                Err(error) => errors.push(error),
+            }
+        }
+        (installed, errors)
     }
 
-    /// Charge un plugin depuis son manifeste et son composant.
-    pub fn load_bytes(&mut self, manifest: Manifest, bytes: &[u8]) -> Result<String, LoadError> {
+    /// Installe un plugin sans le charger : son composant sera compilé à son premier
+    /// déclencheur. Une API incompatible est refusée tout de suite.
+    pub fn install(&mut self, manifest: Manifest) -> Result<String, LoadError> {
+        self.install_with(manifest, None)
+    }
+
+    fn install_with(
+        &mut self,
+        manifest: Manifest,
+        bytes: Option<Vec<u8>>,
+    ) -> Result<String, LoadError> {
         let name = manifest.name.clone();
         if self.plugins.contains_key(&name) {
             return Err(LoadError::Duplicate(name));
@@ -325,12 +371,86 @@ impl PluginHost {
                 plugin: name.clone(),
                 source,
             })?;
+        self.plugins.insert(
+            name.clone(),
+            Plugin {
+                manifest,
+                bytes,
+                instance: None,
+                state: PluginState::Installed,
+                load_time: Duration::ZERO,
+            },
+        );
+        Ok(name)
+    }
+
+    /// Installe le plugin du dossier `dir` et le charge aussitôt.
+    pub fn load(&mut self, dir: &Path) -> Result<String, LoadError> {
+        let manifest = Manifest::load(dir).map_err(LoadError::Manifest)?;
+        let name = self.install(manifest)?;
+        self.activate(&name).map(|()| name)
+    }
+
+    /// Installe un plugin depuis son manifeste et son composant, et le charge aussitôt.
+    pub fn load_bytes(&mut self, manifest: Manifest, bytes: &[u8]) -> Result<String, LoadError> {
+        let name = self.install_with(manifest, Some(bytes.to_vec()))?;
+        match self.activate(&name) {
+            Ok(()) => Ok(name),
+            Err(error) => {
+                self.plugins.remove(&name);
+                Err(error)
+            }
+        }
+    }
+
+    /// Charge les plugins installés que `trigger` déclenche ; renvoie ceux chargés. Un
+    /// plugin qui ne se charge pas est désactivé, avec son explication.
+    pub fn trigger(&mut self, trigger: &Trigger) -> Vec<String> {
+        let names: Vec<String> = self
+            .plugins
+            .values()
+            .filter(|p| p.state == PluginState::Installed && p.manifest.triggered_by(trigger))
+            .map(|p| p.manifest.name.clone())
+            .collect();
+        let mut loaded = Vec::new();
+        for name in names {
+            match self.activate(&name) {
+                Ok(()) => loaded.push(name),
+                Err(error) => self.disable(&name, error.to_string()),
+            }
+        }
+        loaded
+    }
+
+    /// Charge le plugin `name` s'il ne l'est pas encore : compilation, instanciation, puis
+    /// `activate`. Un plugin qui plante ou se bloque à l'activation reste désactivé
+    /// ([`Effect::Disabled`]) ; un composant refusé est une erreur.
+    pub fn activate(&mut self, name: &str) -> Result<(), LoadError> {
+        let Some(plugin) = self.plugins.get(name) else {
+            return Err(LoadError::Manifest(format!("plugin inconnu : « {name} »")));
+        };
+        if plugin.state != PluginState::Installed {
+            return Ok(());
+        }
         let start = Instant::now();
         let refused = |reason: String| LoadError::Component {
-            plugin: name.clone(),
+            plugin: name.to_owned(),
             reason,
         };
-        let component = Component::new(&self.engine, bytes).map_err(|e| refused(e.to_string()))?;
+        let bytes = match &plugin.bytes {
+            Some(bytes) => bytes.clone(),
+            None => std::fs::read(&plugin.manifest.component)
+                .map_err(|e| refused(format!("{} : {e}", plugin.manifest.component.display())))?,
+        };
+        let permissions = self.effective(&plugin.manifest);
+        if self.runtime.is_none() {
+            self.runtime = Some(Runtime::new().map_err(&refused)?);
+        }
+        let Some(runtime) = &self.runtime else {
+            return Err(refused("moteur indisponible".to_owned()));
+        };
+        let component =
+            Component::new(&runtime.engine, bytes).map_err(|e| refused(e.to_string()))?;
         let limits = StoreLimitsBuilder::new()
             .memory_size(self.limits.memory)
             .trap_on_grow_failure(true)
@@ -339,13 +459,13 @@ impl PluginHost {
             .memories(4)
             .build();
         let mut store = Store::new(
-            &self.engine,
+            &runtime.engine,
             HostState {
-                plugin: name.clone(),
+                plugin: name.to_owned(),
                 limits,
                 documents: Arc::clone(&self.documents),
                 effects: Vec::new(),
-                permissions: self.effective(&manifest),
+                permissions,
                 project: self.vars.project.clone(),
                 clipboard: self.clipboard.clone(),
             },
@@ -353,33 +473,27 @@ impl PluginHost {
         store.limiter(|state| &mut state.limits);
         store.epoch_deadline_trap();
         store.set_epoch_deadline(1);
-        self.watchdog.start(self.limits.activation);
-        let instantiated = Bindings::instantiate(&mut store, &component, &self.linker);
-        self.watchdog.stop();
+        runtime.watchdog.start(self.limits.activation);
+        let instantiated = Bindings::instantiate(&mut store, &component, &runtime.linker);
+        runtime.watchdog.stop();
         let bindings = instantiated.map_err(|e| refused(format!("{e:#}")))?;
-        self.plugins.insert(
-            name.clone(),
-            Loaded {
-                manifest,
-                instance: Some((store, bindings)),
-                state: PluginState::Active,
-                load_time: Duration::ZERO,
-            },
-        );
+        if let Some(plugin) = self.plugins.get_mut(name) {
+            plugin.instance = Some((store, bindings));
+            plugin.state = PluginState::Active;
+        }
         let version = API_VERSION.to_string();
         let activation = self.limits.activation;
-        let result = self.call(&name, activation, |store, guest| {
+        let result = self.call(name, activation, |store, guest| {
             guest.call_activate(store, &version)
         });
-        if let Some(plugin) = self.plugins.get_mut(&name) {
+        if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.load_time = start.elapsed();
         }
-        match result {
-            Ok(Ok(())) => {}
-            Ok(Err(message)) => self.disable(&name, format!("activation refusée : {message}")),
-            Err(_) => {}
+        tracing::info!(plugin = name, durée = ?start.elapsed(), "plugin chargé");
+        if let Ok(Err(message)) = result {
+            self.disable(name, format!("activation refusée : {message}"));
         }
-        Ok(name)
+        Ok(())
     }
 
     /// Exécute la commande `command` du plugin `plugin`, avec ses arguments.
@@ -389,6 +503,12 @@ impl PluginHost {
         command: &str,
         arguments: &[String],
     ) -> Result<Option<String>, CallError> {
+        // Commande d'un plugin pas encore chargé : elle le charge.
+        if self.state(plugin) == Some(&PluginState::Installed)
+            && let Err(error) = self.activate(plugin)
+        {
+            self.disable(plugin, error.to_string());
+        }
         let limit = self.limits.call;
         let result = self.call(plugin, limit, |store, guest| {
             guest.call_run_command(store, command, arguments)
@@ -411,6 +531,7 @@ impl PluginHost {
         let Some((store, bindings)) = &mut loaded.instance else {
             let reason = match &loaded.state {
                 PluginState::Disabled(reason) => reason.clone(),
+                PluginState::Installed => "pas encore chargé".to_owned(),
                 PluginState::Active => "instance perdue".to_owned(),
             };
             return Err(CallError::Disabled {
@@ -418,11 +539,14 @@ impl PluginHost {
                 reason,
             });
         };
+        let Some(runtime) = &self.runtime else {
+            return Err(CallError::Unknown(name.to_owned()));
+        };
         store.data_mut().documents = Arc::clone(&self.documents);
         store.set_epoch_deadline(1);
-        self.watchdog.start(limit);
+        runtime.watchdog.start(limit);
         let result = f(store, bindings.cupride_plugin_guest());
-        self.watchdog.stop();
+        runtime.watchdog.stop();
         self.effects.append(&mut store.data_mut().effects);
         match result {
             Ok(value) => Ok(value),
@@ -466,7 +590,12 @@ impl PluginHost {
         self.plugins.get(name).map(|p| &p.state)
     }
 
-    /// Plugins chargés : nom, version, état, durée du chargement.
+    /// Manifestes des plugins installés (chargés ou non).
+    pub fn manifests(&self) -> impl Iterator<Item = &Manifest> {
+        self.plugins.values().map(|p| &p.manifest)
+    }
+
+    /// Plugins installés : nom, version, état, durée du chargement.
     pub fn plugins(&self) -> impl Iterator<Item = (&str, &str, &PluginState, Duration)> {
         self.plugins.values().map(|p| {
             (
