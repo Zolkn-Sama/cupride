@@ -234,6 +234,8 @@ pub(crate) struct App {
     task_panels: HashMap<String, PanelId>,
     /// Plugins installés et chargés.
     plugins: plugins::Plugins,
+    /// Contenu des panneaux des plugins, partagé par les vues de toutes les fenêtres.
+    plugin_panels: cupride_ui::SharedPluginPanels,
 }
 
 impl App {
@@ -364,6 +366,7 @@ impl App {
             view_drag: None,
             task_panels: HashMap::new(),
             plugins: plugins::Plugins::new(),
+            plugin_panels: cupride_ui::PluginPanels::shared(),
         }
     }
 
@@ -1243,7 +1246,7 @@ impl App {
         let renderer = Renderer::new(gpu, surface.format());
         let settings = ViewSettings::from_config(self.editor.config());
         let views = PanelViews::new(
-            terminals::view_registry(&self.terminals),
+            terminals::view_registry(&self.terminals, &self.plugin_panels),
             settings,
             window.scale_factor() as f32 * self.editor.zoom(),
         )
@@ -1771,6 +1774,10 @@ impl App {
         // jusqu'à la fin de l'animation, puis plus rien.
         if animating {
             state.window.request_redraw();
+        }
+        // Un panneau de plugin vient de s'afficher, ou une ligne y a été choisie.
+        if self.pump_plugin_panels() {
+            self.request_redraw();
         }
     }
 }

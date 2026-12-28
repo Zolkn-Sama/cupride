@@ -283,9 +283,15 @@ fn panel_document<'a>(cx: &PanelContext<'a>) -> Option<&'a cupride_core::Documen
 /// Fabrique la vue d'un panneau, à partir de son identifiant, des réglages et de l'échelle.
 pub type ViewFactory = Box<dyn Fn(PanelId, &ViewSettings, f32) -> Box<dyn PanelView>>;
 
+/// Fabrique de la vue d'un type de panneau sans fabrique propre (types des plugins) : `None`
+/// si le type est inconnu.
+pub type FallbackFactory =
+    Box<dyn Fn(&PanelKind, PanelId, &ViewSettings, f32) -> Option<Box<dyn PanelView>>>;
+
 /// Registre des types de panneaux : chaque type est associé à la fabrique de sa vue.
 pub struct ViewRegistry {
     factories: BTreeMap<String, ViewFactory>,
+    fallback: Option<FallbackFactory>,
 }
 
 impl fmt::Debug for ViewRegistry {
@@ -368,7 +374,13 @@ impl ViewRegistry {
     pub fn empty() -> Self {
         Self {
             factories: BTreeMap::new(),
+            fallback: None,
         }
+    }
+
+    /// Fabrique des types sans fabrique propre : types déclarés plus tard (plugins).
+    pub fn set_fallback(&mut self, fallback: FallbackFactory) {
+        self.fallback = Some(fallback);
     }
 
     /// Associe le type `kind` à la fabrique `factory`, à la place de l'ancienne s'il y en avait
@@ -395,8 +407,10 @@ impl ViewRegistry {
         settings: &ViewSettings,
         scale: f32,
     ) -> Option<Box<dyn PanelView>> {
-        let factory = self.factories.get(kind.as_str())?;
-        Some(factory(panel, settings, scale))
+        match self.factories.get(kind.as_str()) {
+            Some(factory) => Some(factory(panel, settings, scale)),
+            None => self.fallback.as_ref()?(kind, panel, settings, scale),
+        }
     }
 }
 

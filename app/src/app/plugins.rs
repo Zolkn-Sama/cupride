@@ -105,6 +105,9 @@ impl Plugins {
     }
 }
 
+/// Ce qu'un manifeste déclare : nom du plugin, commandes, panneaux (nom, titre).
+type Declared = (String, Vec<PluginCommand>, Vec<(String, String)>);
+
 /// Commande du noyau pour une commande de plugin.
 fn decl(command: &PluginCommand) -> PluginCommandDecl {
     PluginCommandDecl {
@@ -161,15 +164,25 @@ impl App {
                 self.editor.notify(Level::Warning, error.to_string());
             }
         }
-        let manifests: Vec<(String, Vec<PluginCommand>)> = self
+        let manifests: Vec<Declared> = self
             .plugins
             .host
             .manifests()
-            .map(|m| (m.name.clone(), m.commands.clone()))
+            .map(|m| {
+                let panels = m
+                    .panels
+                    .iter()
+                    .map(|p| (p.name.clone(), p.title.clone()))
+                    .collect();
+                (m.name.clone(), m.commands.clone(), panels)
+            })
             .collect();
-        for (plugin, commands) in manifests {
+        for (plugin, commands, panels) in manifests {
             for command in commands {
                 self.register_plugin_command(&plugin, &command);
+            }
+            for (name, title) in panels {
+                self.register_plugin_panel(&plugin, &name, &title);
             }
         }
         self.apply_plugin_bindings();
@@ -309,7 +322,10 @@ impl App {
                     self.register_plugin_command(&plugin, &command);
                     bindings_changed |= command.default_keys.is_some();
                 }
-                Effect::RegisterPanel { .. } | Effect::Status { .. } => {
+                Effect::RegisterPanel { .. }
+                | Effect::Status { .. }
+                | Effect::PanelContent { .. }
+                | Effect::PanelTitle { .. } => {
                     self.apply_plugin_ui_effect(effect);
                 }
                 Effect::Disabled { plugin, reason } => {
@@ -326,9 +342,77 @@ impl App {
         self.request_redraw();
     }
 
+    /// Type de panneau `<plugin>.<nom>`, ouvert par `panel open <plugin>.<nom>`.
+    fn register_plugin_panel(&mut self, plugin: &str, name: &str, title: &str) {
+        let kind = format!("{plugin}.{name}");
+        self.editor.register_panel_kind(kind.clone());
+        self.plugin_panels.borrow_mut().set_kind_title(&kind, title);
+    }
+
     /// Panneaux et barre d'état des plugins.
     fn apply_plugin_ui_effect(&mut self, effect: Effect) {
-        tracing::debug!(?effect, "effet de plugin pas encore pris en charge");
+        match effect {
+            Effect::RegisterPanel {
+                plugin,
+                name,
+                title,
+            } => self.register_plugin_panel(&plugin, &name, &title),
+            Effect::PanelContent { panel, lines, .. } => {
+                let lines = lines.into_iter().map(panel_line).collect();
+                self.plugin_panels
+                    .borrow_mut()
+                    .set_content(cupride_core::layout::PanelId::new(panel), lines);
+            }
+            Effect::PanelTitle { panel, title, .. } => {
+                self.plugin_panels
+                    .borrow_mut()
+                    .set_title(cupride_core::layout::PanelId::new(panel), title);
+            }
+            Effect::Status { plugin, id, text } => {
+                self.editor
+                    .set_plugin_status(&format!("{plugin}.{id}"), &text);
+            }
+            _ => {}
+        }
+    }
+
+    /// Transmet aux plugins les panneaux ouverts et les lignes choisies ; oublie les panneaux
+    /// fermés. Renvoie vrai s'il faut redessiner.
+    pub(super) fn pump_plugin_panels(&mut self) -> bool {
+        let workspace = self.editor.workspace();
+        let closed = self
+            .plugin_panels
+            .borrow_mut()
+            .retain(|panel| workspace.panel(panel).is_some());
+        for panel in closed {
+            self.plugins.host.panel_closed(panel.get());
+        }
+        let opened = self.plugin_panels.borrow_mut().take_opened();
+        let activated = self.plugin_panels.borrow_mut().take_activated();
+        if opened.is_empty() && activated.is_empty() {
+            return false;
+        }
+        let documents = self.plugins.snapshot(&self.editor);
+        self.plugins.host.set_documents(documents);
+        for (panel, kind) in opened {
+            if let Some((plugin, name)) = kind.split_once('.')
+                && let Err(error) = self.plugins.host.panel_opened(plugin, panel.get(), name)
+            {
+                self.editor.notify(Level::Error, error.to_string());
+            }
+        }
+        for (panel, kind, value) in activated {
+            if let Some((plugin, _)) = kind.split_once('.')
+                && let Err(error) = self
+                    .plugins
+                    .host
+                    .panel_activated(plugin, panel.get(), &value)
+            {
+                self.editor.notify(Level::Error, error.to_string());
+            }
+        }
+        self.apply_plugin_effects();
+        true
     }
 
     /// `plugin …` : gestion des plugins installés.
@@ -423,5 +507,32 @@ impl App {
             Err(message) => self.editor.notify(Level::Error, message),
         };
         self.apply_plugin_effects();
+    }
+}
+
+/// Ligne de panneau pour l'interface.
+fn panel_line(line: cupride_plugin_host::PanelLine) -> cupride_ui::PanelLine {
+    use cupride_plugin_host::Role;
+    use cupride_ui::PanelColor;
+    cupride_ui::PanelLine {
+        spans: line
+            .spans
+            .into_iter()
+            .map(|span| cupride_ui::PanelSpan {
+                text: span.text,
+                color: span.color.map(|c| match c {
+                    Role::Foreground => PanelColor::Foreground,
+                    Role::Muted => PanelColor::Muted,
+                    Role::Accent => PanelColor::Accent,
+                    Role::Info => PanelColor::Info,
+                    Role::Warning => PanelColor::Warning,
+                    Role::Error => PanelColor::Error,
+                }),
+                bold: span.bold,
+                italic: span.italic,
+            })
+            .collect(),
+        value: line.value,
+        indent: line.indent,
     }
 }

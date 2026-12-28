@@ -164,7 +164,12 @@ impl StatusElements {
 
     /// Texte de l'élément `name`, ou `None` s'il n'existe pas ou n'a rien à afficher.
     pub fn text(&self, name: &str, context: &StatusContext<'_>) -> Option<String> {
-        (self.elements.get(name)?)(context)
+        match self.elements.get(name) {
+            Some(element) => element(context),
+            // Élément d'un plugin : `<plugin>.<id>`.
+            None if name.contains('.') => context.editor.plugin_status(name).map(ToOwned::to_owned),
+            None => None,
+        }
     }
 
     /// Noms de `names` qui ne désignent aucun élément (fautes de frappe à signaler).
@@ -172,7 +177,7 @@ impl StatusElements {
         names
             .iter()
             .map(String::as_str)
-            .filter(|name| !self.elements.contains_key(*name))
+            .filter(|name| !self.elements.contains_key(*name) && !name.contains('.'))
             .collect()
     }
 }
