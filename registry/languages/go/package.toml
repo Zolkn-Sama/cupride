@@ -16,4 +16,4 @@ comment = "//"
 indent_style = "tabs"
 indent_width = 4
 lsp = { command = "gopls", args = [], install = "go install golang.org/x/tools/gopls@latest" }
-dap = { command = "dlv", args = ["dap"], install = "go install github.com/go-delve/delve/cmd/dlv@latest" }
+dap = { command = "dlv", args = ["dap", "--listen", "127.0.0.1:${port}"], install = "go install github.com/go-delve/delve/cmd/dlv@latest" }

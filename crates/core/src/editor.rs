@@ -90,6 +90,8 @@ pub struct Editor {
     syntax_waker: Option<cupride_syntax::Waker>,
     /// Serveurs de langage.
     pub(crate) lsp: crate::lsp::Lsp,
+    /// Débogage.
+    pub(crate) debug: crate::debug::Debugger,
     /// Diagnostics des serveurs, par fichier.
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     /// Propositions de complétion ouvertes.
@@ -220,6 +222,7 @@ impl Editor {
             })),
             syntax_waker: None,
             lsp: crate::lsp::Lsp::default(),
+            debug: crate::debug::Debugger::default(),
             diagnostics: crate::diagnostics::Diagnostics::default(),
             completion: None,
             completion_generation: 0,

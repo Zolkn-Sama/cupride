@@ -36,6 +36,8 @@ pub(crate) enum AppEvent {
     SyntaxParsed,
     /// Un serveur de langage a envoyé des messages.
     Lsp,
+    /// Un adaptateur de débogage a envoyé des messages.
+    Debug,
     /// Un terminal intégré a écrit, ou son processus s'est terminé.
     Terminal,
     /// Une opération sur les paquets est terminée.

@@ -1,0 +1,74 @@
+//! Débogage avec un vrai adaptateur, `lldb-dap`, d'un programme C compilé pour l'occasion.
+//! `cargo test -p cupride-core --test debug_lldb -- --ignored` (lldb-dap et cc requis).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use cupride_core::Editor;
+use cupride_core::debug::{ConsoleKind, DebugConfig};
+
+const PROGRAM: &str = "#include <stdio.h>\n\nint carre(int n) {\n    int r = n * n;\n    return r;\n}\n\nint main(void) {\n    int x = carre(7);\n    printf(\"bonjour %d\\n\", x);\n    return 3;\n}\n";
+
+/// Compile le programme dans `dir` ; renvoie (source, exécutable).
+pub fn compile(dir: &Path) -> (PathBuf, PathBuf) {
+    let source = dir.join("main.c");
+    std::fs::write(&source, PROGRAM).expect("source");
+    let binary = dir.join("demo");
+    let status = std::process::Command::new("cc")
+        .args(["-g", "-O0", "-o"])
+        .arg(&binary)
+        .arg(&source)
+        .status()
+        .expect("cc");
+    assert!(status.success());
+    (source, binary)
+}
+
+/// Programme de l'adaptateur : `LLDB_DAP`, sinon `lldb-dap`.
+pub fn adapter() -> String {
+    std::env::var("LLDB_DAP").unwrap_or_else(|_| "lldb-dap".to_owned())
+}
+
+/// Relève les messages de l'adaptateur jusqu'à `done` (20 s au plus).
+pub fn wait(editor: &mut Editor, mut done: impl FnMut(&Editor) -> bool) {
+    let start = Instant::now();
+    while !done(editor) {
+        editor.poll_debug();
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "attente trop longue : {:?}",
+            editor.debugger().console()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+#[ignore = "lldb-dap et cc requis"]
+fn lancer_un_programme_c() {
+    let dir = tempfile::tempdir().expect("dossier");
+    let (_, binary) = compile(dir.path());
+    let mut editor = Editor::new();
+    editor
+        .debug_start(&DebugConfig {
+            name: "démo".to_owned(),
+            adapter: Some(adapter()),
+            program: Some(binary.to_string_lossy().into_owned()),
+            ..DebugConfig::default()
+        })
+        .expect("lancé");
+    wait(&mut editor, |e| !e.debugger().is_active());
+    let console = editor.debugger().console();
+    assert!(
+        console
+            .iter()
+            .any(|l| matches!(l.kind, ConsoleKind::Output(_)) && l.text.contains("bonjour 49")),
+        "{console:?}"
+    );
+    assert!(
+        console
+            .iter()
+            .any(|l| l.text == "■ programme terminé (code 3)"),
+        "{console:?}"
+    );
+}
