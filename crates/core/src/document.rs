@@ -210,6 +210,9 @@ pub struct Document {
     /// Modifications à annoncer aux serveurs de langage depuis la dernière annonce, ou `None` si
     /// le texte complet doit être renvoyé (rechargement, trop de modifications, pas suivi).
     lsp_changes: Option<Vec<crate::lsp::sync::TextChange>>,
+    /// Points d'arrêt du document : génération des points d'arrêt qu'elles reflètent, et
+    /// position (octets) de leur ligne, suivie au fil des modifications.
+    pub(crate) breakpoint_marks: Option<(u64, Vec<usize>)>,
     /// Snippet inséré dont les zones restent à parcourir (Tab).
     pub(crate) snippet: Option<crate::snippet::SnippetSession>,
     /// Indices du serveur de langage (position, texte affiché), décalés à chaque modification.
@@ -256,6 +259,7 @@ impl Document {
             folds: Vec::new(),
             hidden: Vec::new(),
             lsp_changes: None,
+            breakpoint_marks: None,
             snippet: None,
             inlay_hints: Vec::new(),
             inlay_requested: None,
@@ -806,6 +810,13 @@ impl Document {
         for (offset, _) in &mut self.inlay_hints {
             for edit in edits {
                 *offset = edit.map_offset(*offset, cupride_text::Assoc::After);
+            }
+        }
+        if let Some((_, marks)) = &mut self.breakpoint_marks {
+            for offset in marks {
+                for edit in edits {
+                    *offset = edit.map_offset(*offset, cupride_text::Assoc::After);
+                }
             }
         }
         if self.lsp_changes.is_some() && !edits.is_empty() {

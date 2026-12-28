@@ -73,7 +73,7 @@ pub use explorer::{Entry, ExplorerTree, ExplorerView, Row};
 pub use find_bar::{FindBar, FindOption};
 pub use focus::Focus;
 pub use fuzzy::{Found, Fuzzy};
-pub use gutter::GutterMarker;
+pub use gutter::{BreakpointMark, GutterMarker};
 pub use history::{CommandHistory, HISTORY_LIMIT};
 pub use label::Label;
 pub use locations_view::{LocationsView, severity_color};

@@ -463,6 +463,7 @@ impl Editor {
     /// après chaque commande et chaque ouverture, fermeture ou activation.
     pub fn flush_events(&mut self) {
         self.keep_modified_previews();
+        self.sync_breakpoints();
         let mut events = Vec::new();
         for (id, document) in &self.documents {
             let now = (document.revision(), document.save_count());

@@ -30,8 +30,15 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
             |editor, args| {
                 let name = valid_name(args.get_one::<String>("nom").expect("requis"))?;
                 let path = layout_path(editor, name)?;
-                session::save(&editor.capture_session(), &path)
-                    .map_err(|e| CommandError::Failed(e.to_string()))?;
+                session::save(
+                    &crate::session::Session {
+                        // Les points d'arrêt appartiennent à la session, pas au layout.
+                        breakpoints: None,
+                        ..editor.capture_session()
+                    },
+                    &path,
+                )
+                .map_err(|e| CommandError::Failed(e.to_string()))?;
                 Ok(CommandOutput::message(format!(
                     "layout « {name} » enregistré"
                 )))

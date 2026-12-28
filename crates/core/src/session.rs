@@ -27,6 +27,10 @@ pub struct Session {
     /// Panneaux, layout et panneau actif ; l'état de chaque panneau éditeur est un
     /// [`EditorState`].
     pub workspace: Workspace,
+    /// Points d'arrêt ; `None` : ceux en cours sont gardés (layouts nommés, anciennes
+    /// sessions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakpoints: Option<Vec<crate::debug::breakpoints::SavedBreakpoint>>,
 }
 
 /// Défilement d'une vue d'éditeur : première ligne visible (fractionnaire) et décalage horizontal,
@@ -214,6 +218,7 @@ impl Editor {
         Session {
             version: SESSION_VERSION,
             workspace,
+            breakpoints: Some(self.debug.breakpoints().save()),
         }
     }
 
@@ -224,6 +229,9 @@ impl Editor {
     /// même s'ils ne sont plus affichés.
     pub fn restore_session(&mut self, session: Session) -> Vec<String> {
         let mut workspace = session.workspace;
+        if let Some(breakpoints) = session.breakpoints {
+            self.restore_breakpoints(breakpoints);
+        }
         let mut problems = Vec::new();
         let mut bindings = Vec::new();
         let panels: Vec<PanelId> = workspace.panels().map(|p| p.id()).collect();

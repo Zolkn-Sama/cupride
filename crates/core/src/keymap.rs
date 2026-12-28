@@ -586,6 +586,7 @@ pub fn default_bindings(platform: Platform) -> Vec<(&'static str, &'static str)>
         ("shift+f12", "lsp references"),
         ("mod+t", "ui workspace-symbols"),
         ("f8", "diagnostic next"),
+        ("f9", "breakpoint toggle"),
         ("shift+f8", "diagnostic previous"),
         ("mod+shift+m", "ui diagnostics"),
         ("ctrl+`", "terminal new"),

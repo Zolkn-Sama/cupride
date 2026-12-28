@@ -6,6 +6,7 @@
 //! réveillée.
 
 pub mod adapters;
+pub mod breakpoints;
 pub mod configs;
 
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ pub use cupride_dap::Waker;
 use cupride_dap::{Connection, Session, SessionEvent, SourceBreakpoint, StartOptions, State};
 
 pub use adapters::{AdapterSpec, adapter_for};
+pub use breakpoints::{Breakpoint, Breakpoints, SavedBreakpoint};
 pub use configs::{DEBUG_FILE, DebugConfig, DebugFile, Request, Variables};
 
 use crate::editor::Editor;
@@ -78,6 +80,7 @@ pub struct Debugger {
     /// Dernière configuration lancée, pour relancer.
     last: Option<DebugConfig>,
     console: Vec<ConsoleLine>,
+    breakpoints: Breakpoints,
     /// Change à chaque modification visible (pour redessiner les panneaux).
     generation: u64,
 }
@@ -99,6 +102,7 @@ impl Default for Debugger {
             launcher: default_launcher(),
             last: None,
             console: Vec::new(),
+            breakpoints: Breakpoints::default(),
             generation: 0,
         }
     }
@@ -130,6 +134,31 @@ impl Debugger {
         self.session
             .as_ref()
             .is_some_and(|s| s.state() != State::Terminated)
+    }
+
+    /// Points d'arrêt.
+    pub fn breakpoints(&self) -> &Breakpoints {
+        &self.breakpoints
+    }
+
+    /// État du point d'arrêt du fichier `path` à la ligne `line` d'après l'adaptateur : `None`
+    /// sans session (ou pas encore de réponse).
+    pub fn breakpoint_status(
+        &self,
+        path: &Path,
+        line: usize,
+    ) -> Option<&cupride_dap::BreakpointStatus> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|s| s.state() != State::Terminated)?;
+        let index = self
+            .breakpoints
+            .for_path(path)
+            .iter()
+            .filter(|b| b.enabled)
+            .position(|b| b.line == line)?;
+        session.breakpoint_statuses(path).get(index)
     }
 
     /// Console de débogage.
@@ -201,7 +230,135 @@ impl Editor {
 
     /// Points d'arrêt à donner à l'adaptateur, par fichier.
     pub(crate) fn source_breakpoints(&self) -> BTreeMap<PathBuf, Vec<SourceBreakpoint>> {
-        BTreeMap::new()
+        self.debug.breakpoints.all_sources()
+    }
+
+    /// Les points d'arrêt des fichiers `paths` ont changé : l'adaptateur en est informé, les
+    /// documents ouverts reprennent leurs positions.
+    fn breakpoints_changed(&mut self, paths: &[PathBuf]) {
+        if let Some(session) = self.debug.session.as_mut() {
+            for path in paths {
+                session.set_breakpoints(path, self.debug.breakpoints.source(path));
+            }
+        }
+        self.sync_breakpoints();
+        self.debug.touch();
+    }
+
+    /// Pose un point d'arrêt simple à la ligne `line` du fichier `path`, ou retire celui qui
+    /// y est ; renvoie vrai s'il est posé.
+    pub fn toggle_breakpoint(&mut self, path: &Path, line: usize) -> bool {
+        self.sync_breakpoints();
+        let set = self.debug.breakpoints.toggle(path, line);
+        self.breakpoints_changed(&[path.to_path_buf()]);
+        set
+    }
+
+    /// Pose ou remplace un point d'arrêt du fichier `path`.
+    pub fn set_breakpoint(&mut self, path: &Path, breakpoint: Breakpoint) {
+        self.sync_breakpoints();
+        self.debug.breakpoints.set(path, breakpoint);
+        self.breakpoints_changed(&[path.to_path_buf()]);
+    }
+
+    /// Retire les points d'arrêt du fichier `path` (tous sans fichier) ; renvoie leur nombre.
+    pub fn clear_breakpoints(&mut self, path: Option<&Path>) -> usize {
+        self.sync_breakpoints();
+        let count = path.map_or(self.debug.breakpoints.len(), |p| {
+            self.debug.breakpoints.for_path(p).len()
+        });
+        let cleared = self.debug.breakpoints.clear(path);
+        if let Some(session) = self.debug.session.as_mut() {
+            for path in &cleared {
+                session.set_breakpoints(path, Vec::new());
+            }
+        }
+        self.sync_breakpoints();
+        self.debug.touch();
+        count
+    }
+
+    /// Remplace tous les points d'arrêt (session restaurée).
+    pub(crate) fn restore_breakpoints(&mut self, saved: Vec<SavedBreakpoint>) {
+        let before: Vec<PathBuf> = self
+            .debug
+            .breakpoints
+            .paths()
+            .map(ToOwned::to_owned)
+            .collect();
+        self.debug.breakpoints.restore(saved);
+        let mut paths: Vec<PathBuf> = self
+            .debug
+            .breakpoints
+            .paths()
+            .map(ToOwned::to_owned)
+            .collect();
+        paths.extend(before);
+        paths.sort();
+        paths.dedup();
+        self.breakpoints_changed(&paths);
+    }
+
+    /// Les points d'arrêt suivent les modifications des documents ouverts : leurs nouvelles
+    /// lignes sont relevées (et données à l'adaptateur), puis les positions de chaque document
+    /// reprises du modèle. Appelé après chaque commande.
+    pub(crate) fn sync_breakpoints(&mut self) {
+        use cupride_text::TextBuffer;
+        let generation = self.debug.breakpoints.generation();
+        let mut moves = Vec::new();
+        for document in self.documents.values() {
+            let (Some(path), Some((marked, marks))) = (document.path(), &document.breakpoint_marks)
+            else {
+                continue;
+            };
+            if *marked != generation {
+                continue;
+            }
+            let buffer = document.buffer();
+            let last = buffer.len_lines().saturating_sub(1);
+            let lines: Vec<usize> = marks
+                .iter()
+                .map(|offset| buffer.byte_to_line(*offset).unwrap_or(last))
+                .collect();
+            moves.push((path.to_owned(), lines));
+        }
+        let mut moved = Vec::new();
+        for (path, lines) in moves {
+            if self.debug.breakpoints.move_lines(&path, &lines) {
+                moved.push(path);
+            }
+        }
+        let generation = self.debug.breakpoints.generation();
+        for document in self.documents.values_mut() {
+            if document
+                .breakpoint_marks
+                .as_ref()
+                .is_some_and(|(marked, _)| *marked == generation)
+            {
+                continue;
+            }
+            let Some(path) = document.path() else {
+                continue;
+            };
+            let buffer = document.buffer();
+            let last = buffer.len_lines().saturating_sub(1);
+            let marks = self
+                .debug
+                .breakpoints
+                .for_path(path)
+                .iter()
+                .map(|b| buffer.line_to_byte(b.line.min(last)).unwrap_or_default())
+                .collect();
+            document.breakpoint_marks = Some((generation, marks));
+        }
+        if !moved.is_empty() {
+            if let Some(session) = self.debug.session.as_mut() {
+                for path in &moved {
+                    session.set_breakpoints(path, self.debug.breakpoints.source(path));
+                }
+            }
+            self.debug.touch();
+        }
     }
 
     /// Adaptateur de la configuration `config` : son programme, sinon celui de son langage,

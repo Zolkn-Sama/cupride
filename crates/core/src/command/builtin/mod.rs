@@ -1,5 +1,6 @@
 //! Commandes intégrées au noyau. Leur référence est tenue dans `docs/commands.md`.
 
+mod breakpoint;
 mod completion;
 mod config;
 mod debug;
@@ -57,6 +58,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     plugin::register(registry)?;
     pkg::register(registry)?;
     debug::register(registry)?;
+    breakpoint::register(registry)?;
     tab::register(registry)?;
     layout::register(registry)?;
     explorer::register(registry)?;

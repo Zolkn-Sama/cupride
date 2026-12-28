@@ -799,6 +799,12 @@ impl App {
             self.execute(&line, now);
             return;
         }
+        // Clic ailleurs dans la gouttière : point d'arrêt posé ou retiré.
+        if let Some(line) = view.gutter_line_at(x, y) {
+            let line = format!("breakpoint toggle --line {}", line + 1);
+            self.execute(&line, now);
+            return;
+        }
         let clicks = self
             .clicks
             .click(now, x, y, state.window.scale_factor() as f32);
