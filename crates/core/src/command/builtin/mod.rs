@@ -18,6 +18,7 @@ mod navigation;
 mod notifications;
 mod pairs;
 mod panel;
+mod pkg;
 mod plugin;
 mod recovery;
 mod refactor;
@@ -53,6 +54,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     terminal::register(registry)?;
     task::register(registry)?;
     plugin::register(registry)?;
+    pkg::register(registry)?;
     tab::register(registry)?;
     layout::register(registry)?;
     explorer::register(registry)?;

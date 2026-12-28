@@ -38,6 +38,8 @@ pub(crate) enum AppEvent {
     Lsp,
     /// Un terminal intégré a écrit, ou son processus s'est terminé.
     Terminal,
+    /// Une opération sur les paquets est terminée.
+    Packages,
 }
 
 /// Ce que le thread d'indexation envoie.

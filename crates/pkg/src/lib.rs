@@ -8,6 +8,7 @@
 
 mod http;
 mod install;
+mod manager;
 mod manifest;
 mod registry;
 mod resolve;
@@ -16,6 +17,7 @@ pub use http::{HttpIndex, download, source};
 pub use install::{
     AuthorKey, CURRENT_FILE, InstallError, Installed, Prepared, Store, pack, verify,
 };
+pub use manager::{Info, Manager, ManagerError, Plan, Planned, parse_request};
 pub use manifest::{
     FileSection, Kind, LanguageSection, MANIFEST_FILE, ManifestError, PackageManifest,
     ServerSection, valid_name,
