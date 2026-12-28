@@ -45,6 +45,31 @@ Hors périmètre : aucun moteur web embarqué (ni Electron, ni webview), aucun l
 | Plugins | `wasmtime` + Component Model, interfaces WIT |
 | Paquets | `pubgrub`, signatures ed25519 |
 
+## Installation
+
+Chaque version publiée a ses binaires dans les
+[releases GitHub](https://github.com/Zolkn-Sama/cupride/releases), avec leurs empreintes :
+
+| Système | Archive |
+|---|---|
+| Windows (x86_64) | `cupride-X.Y.Z-x86_64-pc-windows-msvc.zip` |
+| macOS Apple Silicon | `cupride-X.Y.Z-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `cupride-X.Y.Z-x86_64-apple-darwin.tar.gz` |
+| Linux x86_64 | `cupride-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux aarch64 | `cupride-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz` |
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing     # macOS : shasum -a 256 -c SHA256SUMS --ignore-missing
+tar -xzf cupride-X.Y.Z-<cible>.tar.gz
+./cupride-X.Y.Z-<cible>/cupride
+```
+
+L'archive contient le binaire `cupride`, les licences et ce README. Sous Linux, il faut les
+bibliothèques de fenêtrage et de polices du système (`libxkbcommon`, Wayland ou X11,
+`fontconfig`), présentes sur un bureau habituel. Les binaires ne sont pas encore signés (DIST-04) :
+macOS les bloque au premier lancement (clic droit → Ouvrir, ou
+`xattr -d com.apple.quarantine cupride`), Windows SmartScreen demande une confirmation.
+
 ## Prérequis
 
 ### Natif
@@ -201,7 +226,7 @@ La **cuprite** est un oxyde de cuivre : dans la communauté Rust, réécrire un 
 
 ## Licence
 
-CuprIDE est distribué sous double licence, au choix :
+CuprIDE est distribué sous double licence, au choix ([`LICENSE`](LICENSE), identifiant SPDX `MIT OR Apache-2.0`) :
 
 - Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE) ou <https://www.apache.org/licenses/LICENSE-2.0>)
 - MIT ([`LICENSE-MIT`](LICENSE-MIT) ou <https://opensource.org/licenses/MIT>)

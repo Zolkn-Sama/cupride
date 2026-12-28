@@ -60,9 +60,10 @@ exceptions = [
     { crate = "priority-queue", allow = ["MPL-2.0"] },
 ]
 
-# Les crates du workspace ne sont pas publiées : leur licence est vérifiée à part.
+# Les crates du workspace sont vérifiées comme les autres : elles doivent toutes déclarer la
+# licence du projet (license.workspace = true), qui figure dans la liste ci-dessus.
 [licenses.private]
-ignore = true
+ignore = false
 
 # -----------------------------------------------------------------------------
 # Doublons et crates interdites.

@@ -119,6 +119,15 @@ fn revue_retrait_et_avertissement() {
     write_entry(&proposed, &entry);
     let review = check(&proposed, None, false).expect("vérifié");
     assert!(review.problems[0].contains("signature"), "{review:?}");
+    // Licence retirée d'une version : refusée à la revue.
+    let mut entry = read_entry(&proposed);
+    entry.releases[0].license = String::new();
+    write_entry(&proposed, &entry);
+    let review = check(&proposed, None, false).expect("vérifié");
+    assert!(
+        review.problems.iter().any(|p| p.contains("licence")),
+        "{review:?}"
+    );
     // Entrée modifiée sans recalcul des empreintes : l'index lui-même est refusé.
     std::fs::write(entry_file(&base), "[[release]]\n").expect("entrée");
     assert!(check(&base, None, false).is_err());
