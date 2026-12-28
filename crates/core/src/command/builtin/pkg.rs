@@ -134,6 +134,21 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
                 .help("Adresse où les archives seront déposées (releases GitHub…)"),
         ),
     )?;
+    registry.register(CommandDef::new(
+        "pkg",
+        "suggest",
+        "Paquets de langage suggérés pour les fichiers du projet ouvert",
+        |editor, _| {
+            let Some(project) = editor.project().map(ToOwned::to_owned) else {
+                return Err(CommandError::Failed("aucun projet ouvert".to_owned()));
+            };
+            editor.request_ui(UiRequest::Package(PackageAction::Suggest {
+                project,
+                automatic: false,
+            }));
+            Ok(CommandOutput::None)
+        },
+    ))?;
     let single: [(&str, &str, MakeAction); 3] = [
         (
             "remove",
@@ -179,6 +194,7 @@ mod tests {
         e.execute("pkg publish /src/nuit --key-id ada --archives https://exemple.org/a")
             .unwrap();
         assert!(e.execute("pkg install").is_err(), "un nom au moins");
+        assert!(e.execute("pkg suggest").is_err(), "aucun projet ouvert");
         assert_eq!(
             e.take_ui_requests(),
             [

@@ -2,7 +2,7 @@
 //! installés branchés dans l'IDE (plugins, thèmes, jeux de raccourcis, langages).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use cupride_core::PackageAction;
@@ -163,6 +163,57 @@ fn install(
     }
 }
 
+/// Fichiers parcourus au plus pour les suggestions.
+const SUGGESTION_FILES: usize = 20_000;
+
+/// `pkg suggest` et la suggestion à l'ouverture d'un projet, dans le thread : les paquets de
+/// langage des fichiers du projet que l'IDE ne prend pas encore en charge. Rien n'est
+/// installé.
+fn suggest(manager: &Manager, project: &Path, automatic: bool, out: &mut Outcome) {
+    let mut index = manager.cached_index().unwrap_or_default();
+    if index.packages().next().is_none() {
+        // Première ouverture : l'index n'est pas encore en cache.
+        match manager.update_index() {
+            Ok((fresh, _)) => index = fresh,
+            Err(error) if !automatic => return out.error(format!("registre : {error}")),
+            Err(_) => return,
+        }
+    }
+    let installed: BTreeSet<String> = manager
+        .store()
+        .installed()
+        .into_iter()
+        .map(|i| i.manifest.name)
+        .collect();
+    let files = cupride_pkg::project_files(project, SUGGESTION_FILES);
+    let found = cupride_pkg::suggestions(
+        &index,
+        &files,
+        &installed,
+        &cupride_core::syntax::supported(),
+    );
+    if found.is_empty() {
+        if !automatic {
+            out.info("aucun paquet à suggérer pour ce projet");
+        }
+        return;
+    }
+    let list: Vec<String> = found
+        .iter()
+        .map(|s| format!("{} ({} fichier(s) {})", s.package, s.files, s.language))
+        .collect();
+    let names: Vec<&str> = found.iter().map(|s| s.package.as_str()).collect();
+    let mut message = format!(
+        "Paquets suggérés pour ce projet : {}. Pour les installer : pkg install {}",
+        list.join(", "),
+        names.join(" ")
+    );
+    if automatic {
+        message.push_str(" — désactiver : [packages] suggestions = false");
+    }
+    out.info(message);
+}
+
 /// `pkg publish`, dans le thread : archive signée et entrée d'index préparées, puis la marche
 /// à suivre.
 fn publish(
@@ -233,6 +284,7 @@ fn run(manager: &Manager, action: PackageAction) -> Outcome {
                 | PackageAction::Info(_)
                 | PackageAction::Search(_)
                 | PackageAction::Publish { .. }
+                | PackageAction::Suggest { .. }
         ),
         ..Outcome::default()
     };
@@ -298,6 +350,9 @@ fn run(manager: &Manager, action: PackageAction) -> Outcome {
             } else {
                 lines.join("\n")
             });
+        }
+        PackageAction::Suggest { project, automatic } => {
+            suggest(manager, &project, automatic, &mut out);
         }
         PackageAction::Publish {
             dir,
@@ -387,6 +442,7 @@ impl App {
                 | PackageAction::Info(_)
                 | PackageAction::Search(_)
                 | PackageAction::Publish { .. }
+                | PackageAction::Suggest { .. }
         );
         if self.packages.busy && !read_only {
             self.editor.notify(
@@ -413,6 +469,20 @@ impl App {
             self.packages.busy = false;
             self.editor
                 .notify(Level::Error, format!("paquets : {error}"));
+        }
+    }
+
+    /// Suggestion des paquets de langage du projet ouvert, au lancement (`[packages]
+    /// suggestions`).
+    pub(super) fn suggest_packages(&mut self) {
+        if !self.editor.config().packages.suggestions {
+            return;
+        }
+        if let Some(project) = self.editor.project().map(ToOwned::to_owned) {
+            self.package_action(PackageAction::Suggest {
+                project,
+                automatic: true,
+            });
         }
     }
 
