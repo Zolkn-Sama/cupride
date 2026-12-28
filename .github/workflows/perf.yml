@@ -1,0 +1,38 @@
+name: Performances
+
+# Mesures du noyau sans interface (cupride-perf), comparées aux seuils de
+# tools/perf/thresholds.toml : à chaque push sur dev et main, chaque lundi, et à la demande.
+on:
+  push:
+    branches: [main, dev]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  perf:
+    name: Performances (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Mesures et seuils
+        run: cargo run --release --locked -p cupride-perf -- --check --json perf-${{ matrix.os }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-${{ matrix.os }}
+          path: perf-${{ matrix.os }}.json
+          if-no-files-found: ignore
