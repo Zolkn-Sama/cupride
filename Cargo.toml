@@ -114,6 +114,10 @@ wit-bindgen = { version = "0.57.1", default-features = false, features = ["macro
 
 # Paquets : versions semver
 semver = { version = "1.0.28", features = ["serde"] }
+sha2 = "0.10.9"
+# Registre : téléchargements HTTPS (rustls avec ring, racines de Mozilla)
+ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 # Journalisation
 tracing = "0.1.41"

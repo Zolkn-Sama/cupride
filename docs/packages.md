@@ -96,3 +96,29 @@ package.version : « 1.0 » n'est pas une version semver (1.2.3)
 dependencies.json : « tout » : versions acceptées invalides
 theme.file : chemin relatif dans le paquet attendu
 ```
+
+## Registre
+
+Le registre est un **dépôt Git** qui sert d'index, lu en fichiers bruts (HTTPS, par exemple
+`https://raw.githubusercontent.com/<compte>/<registre>/main`, ou un dossier local) ; les archives
+des paquets sont hébergées à côté, par exemple dans les releases GitHub.
+
+```text
+index/
+├── config.toml         name = "…", archives = "https://…/releases/download"
+├── keys.toml           [keys] ada = "<clé publique ed25519, en hexadécimal>"
+├── snapshot.toml       [packages] java = "<SHA-256 de packages/java.toml>"
+└── packages/
+    └── java.toml       une entrée par paquet, une [[release]] par version
+```
+
+Chaque `[[release]]` donne la version, le type, la description, la catégorie, les mots-clés, la
+licence, les dépendances, les permissions (plugins), l'archive (adresse absolue, ou relative à
+`archives`), son empreinte SHA-256, la signature ed25519 de cette empreinte par l'auteur, la clé
+qui l'a signée, la date, et `yanked = true` pour une version retirée.
+
+La mise à jour de l'index local est **incrémentale** : `snapshot.toml` est relu, puis seules les
+entrées dont l'empreinte a changé sont téléchargées, et chacune est vérifiée contre son empreinte
+(une entrée altérée est refusée). L'index est gardé en cache dans le dossier de données : **hors
+ligne**, la recherche, les fiches et la réinstallation depuis le cache fonctionnent, avec un
+avertissement.
