@@ -18,6 +18,22 @@ cargo test --workspace
 cargo deny check
 ```
 
+## Tests
+
+- **Tests unitaires**, à côté du code (`#[cfg(test)]`).
+- **Scénarios de bout en bout**, sans interface, dans
+  [`crates/core/tests/scenarios.rs`](crates/core/tests/scenarios.rs) : un utilisateur pilote le
+  noyau par les commandes, comme depuis la palette — ouvrir, éditer, annuler, enregistrer,
+  réorganiser l'espace de travail (zones, onglets, layouts nommés), plusieurs fenêtres simulées,
+  reprise de la session. Chaque scénario a son projet dans un dossier temporaire et sa
+  configuration à part ; les chemins passés aux commandes sont mis entre guillemets
+  (`command::quote`) pour Windows. Ils tournent en CI sur les trois OS avec
+  `cargo test --workspace`. Un nouveau parcours utilisateur y ajoute son scénario.
+- **Tests qui demandent un outil externe** (adaptateur de débogage, réseau) : marqués
+  `#[ignore = "raison"]`, lancés avec `cargo test -p <crate> -- --ignored`.
+- **Performances** : `cupride-perf` (voir [`docs/perf.md`](docs/perf.md#suivi-continu)) et les
+  benchmarks `cargo bench -p <crate>`.
+
 ## Organisation du code
 
 - Une crate par responsabilité, toutes préfixées `cupride-` (`cupride-text`, `cupride-core`…).
