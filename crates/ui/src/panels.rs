@@ -104,6 +104,34 @@ pub trait PanelView: Any {
         ViewAction::Ignored
     }
 
+    /// La vue reçoit-elle le texte tapé (lettres, méthode de saisie) quand elle a le focus ?
+    fn wants_text(&self) -> bool {
+        false
+    }
+
+    /// Texte tapé, quand la vue a le focus et [`PanelView::wants_text`].
+    fn text(&mut self, _text: &str) -> ViewAction {
+        ViewAction::Ignored
+    }
+
+    /// Touches de modification tenues, avant un clic ou un glisser.
+    fn set_modifiers(&mut self, _modifiers: cupride_core::keymap::Modifiers) {}
+
+    /// Souris déplacée bouton enfoncé, après un clic dans la vue.
+    fn drag(&mut self, _x: f32, _y: f32) -> ViewAction {
+        ViewAction::Ignored
+    }
+
+    /// Bouton relâché, après un clic dans la vue.
+    fn release(&mut self, _x: f32, _y: f32) -> ViewAction {
+        ViewAction::Ignored
+    }
+
+    /// Titre de l'onglet, si la vue le donne (sinon : nom du document ou du type de panneau).
+    fn title(&self) -> Option<String> {
+        None
+    }
+
     /// Clic au point (`x`, `y`) ; `clicks` : 1, 2 ou 3 (double, triple clic).
     fn click(&mut self, _x: f32, _y: f32, _clicks: u8) -> ViewAction {
         ViewAction::Ignored
@@ -404,6 +432,7 @@ pub fn panel_title(editor: &Editor, panel: PanelId) -> String {
         Some(PanelKind::SEARCH) => "Recherche".to_owned(),
         Some(PanelKind::DIAGNOSTICS) => "Diagnostics".to_owned(),
         Some(PanelKind::REFERENCES) => "Références".to_owned(),
+        Some(PanelKind::TERMINAL) => "Terminal".to_owned(),
         Some(kind) => kind.to_owned(),
         None => String::new(),
     }
@@ -593,14 +622,13 @@ impl PanelViews {
             let mut x = zone.x;
             for &panel in group.panels() {
                 let preview = group.preview() == Some(panel);
+                let title = self
+                    .views
+                    .get(&panel)
+                    .and_then(|view| view.title())
+                    .unwrap_or_else(|| panel_title(editor, panel));
                 let label = self.labels.entry(panel).or_default();
-                label.set_italic(
-                    text,
-                    &panel_title(editor, panel),
-                    preview,
-                    &style.family,
-                    style.metrics(),
-                );
+                label.set_italic(text, &title, preview, &style.family, style.metrics());
                 let width = (label.width() + 2.0 * padding).round();
                 tabs.push(Tab {
                     panel,

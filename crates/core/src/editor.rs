@@ -181,6 +181,7 @@ impl Editor {
                 PanelKind::SEARCH,
                 PanelKind::DIAGNOSTICS,
                 PanelKind::REFERENCES,
+                PanelKind::TERMINAL,
             ]
             .into_iter()
             .map(ToOwned::to_owned)

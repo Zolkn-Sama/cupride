@@ -22,14 +22,19 @@
 
 mod color;
 mod emulator;
+mod keys;
 mod mouse;
 mod pty;
+mod session;
 mod shell;
 
 pub use color::{Palette, Rgb};
 pub use emulator::{
-    Cell, Cursor, CursorShape, DEFAULT_SCROLLBACK, Damage, Effect, Emulator, LineDamage, Underline,
+    Cell, Cursor, CursorShape, DEFAULT_SCROLLBACK, Damage, Effect, Emulator, FindError, LineDamage,
+    SelectionKind, Underline,
 };
+pub use keys::{KeyModifiers, TermKey, encode_key, encode_paste, encode_text};
 pub use mouse::{Modifiers, MouseAction, MouseButton, MouseEvent, MouseMode};
 pub use pty::{Error, Event, ExitStatus, Pty, Size, Waker};
+pub use session::{Session, Update};
 pub use shell::Shell;

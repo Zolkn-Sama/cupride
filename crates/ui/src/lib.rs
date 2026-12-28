@@ -33,6 +33,8 @@
 //! - [`Picker`] : recherche floue ([`Fuzzy`], moteur `nucleo`) dans une liste, pour la palette de
 //!   commandes et l'ouverture rapide.
 //! - [`CursorBlink`] : clignotement du curseur, arrêté au repos.
+//! - [`TerminalView`] : terminal intégré ; [`Terminals`] : ses sessions, partagées par les
+//!   fenêtres. Seules les lignes modifiées sont remises en forme.
 
 mod blink;
 mod command_line;
@@ -55,6 +57,7 @@ mod scroll;
 mod search_view;
 mod status_bar;
 mod style;
+mod terminal_view;
 mod text_input;
 mod theme;
 mod toasts;
@@ -83,6 +86,9 @@ pub use picker::{MAX_ROWS, Picker, PickerItem};
 pub use search_view::{ResultRow, SearchResultsView, result_rows};
 pub use status_bar::{StatusBar, StatusContext, StatusElement, StatusElements};
 pub use style::Style;
+pub use terminal_view::{
+    SharedTerminals, TerminalLaunch, TerminalView, Terminals, terminal_palette,
+};
 pub use text_input::{InputEvent, TextInput};
 pub use theme::{DEFAULT_THEME, ParsedTheme, SyntaxColors, Theme, Themes};
 pub use toasts::{MAX_TOASTS, Toasts};

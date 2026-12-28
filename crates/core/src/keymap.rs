@@ -588,6 +588,7 @@ pub fn default_bindings(platform: Platform) -> Vec<(&'static str, &'static str)>
         ("f8", "diagnostic next"),
         ("shift+f8", "diagnostic previous"),
         ("mod+shift+m", "ui diagnostics"),
+        ("ctrl+`", "terminal new"),
         ("mod+k mod+0", "fold close-all"),
         ("mod+k mod+j", "fold open-all"),
         ("mod+k mod+l", "fold toggle"),
