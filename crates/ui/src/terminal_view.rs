@@ -846,7 +846,6 @@ impl PanelView for TerminalView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cupride_core::Editor;
     use cupride_core::keymap::Platform;
 
     fn combo(text: &str) -> KeyCombo {
@@ -894,7 +893,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn seules_les_lignes_modifiees_sont_remises_en_forme() {
-        let mut editor = Editor::new();
+        let mut editor = cupride_core::Editor::new();
         editor.new_document();
         editor.execute("terminal new").unwrap();
         let panel = editor.active_panel().unwrap();
