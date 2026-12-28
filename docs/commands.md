@@ -707,8 +707,8 @@ palette dès le lancement. Voir [l'API des plugins](plugins.md).
 | `plugin permissions <nom>` | Permissions déclarées par le plugin, et celles accordées. |
 | `plugin grant <nom>` | Accorde au plugin toutes les permissions de son manifeste. |
 | `plugin revoke <nom> <permission>` | Retire une permission (`clipboard`, `commands`, `documents.write`, `files:<portée>`…) ; effet immédiat. |
-| `plugin disable <nom>` | Désactive le plugin : il est déchargé. |
-| `plugin enable <nom>` | Le réactive : il sera chargé à son prochain déclencheur. |
+| `plugin disable <nom>` | Désactive le plugin : il est déchargé, et le reste aux lancements suivants (`plugins/state.toml` des données). |
+| `plugin enable <nom>` | Le réactive : il sera chargé à son prochain déclencheur, y compris aux lancements suivants. |
 | `plugin reload <nom>` | Relit le manifeste et le composant du plugin (développement). |
 
 ## `layout` — layouts nommés
