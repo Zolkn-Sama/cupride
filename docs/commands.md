@@ -626,6 +626,32 @@ Un chemin relatif part du dossier du projet. Dans l'explorateur, tout se fait au
 Les autres raccourcis (`mod+p`, `mod+shift+p`…) restent actifs. À la souris : un clic plie ou
 déplie un dossier, et ouvre un fichier en aperçu ; un double clic l'ouvre dans un onglet gardé.
 
+## `terminal` — terminal intégré
+
+Un terminal est un panneau : `terminal new` (ou `panel open terminal`) l'ouvre dans une zone en
+bas de la fenêtre, puis les suivants en onglets à côté. Le shell est celui de l'utilisateur (option
+`[terminal] shell`), lancé dans le dossier du projet. Son titre (donné par le programme, sinon le
+nom du shell) s'affiche dans l'onglet ; fermer l'onglet arrête le processus. Un processus terminé
+le signale dans le terminal, et Entrée le relance.
+
+Le terminal reçoit toutes les touches (Ctrl+C, Échap, flèches, touches de fonction…), sauf les
+raccourcis de l'IDE : ceux avec Cmd sous macOS, avec Ctrl+Maj sous Windows et Linux, et le
+changement d'onglet (Ctrl+Tab, Ctrl+Page précédente/suivante). Maj+Page précédente/suivante et
+Maj+Début/Fin parcourent l'historique, comme la molette. La souris sélectionne (double clic : un
+mot, triple clic : une ligne, Alt : un rectangle), sauf pour les programmes qui la demandent (vim,
+htop…), qui la reçoivent ; Maj force alors la sélection.
+
+| Commande | Description |
+|---|---|
+| `terminal new [--split <direction>]` | Ouvre un terminal : en onglet à côté des autres, sinon dans une zone en bas ; avec `--split`, dans une nouvelle zone de ce côté (`Ctrl+\``). |
+| `terminal copy` | Copie la sélection (`Cmd+C` sous macOS, `Ctrl+Maj+C` ailleurs). |
+| `terminal paste` | Colle le presse-papiers, entouré de marqueurs si le programme le demande (`Cmd+V`, `Ctrl+Maj+V`). |
+| `terminal find [texte]` | Cherche dans la sortie et l'historique, en remontant depuis le curseur ; sans texte, ouvre la ligne de commande pour le saisir (`Cmd+F`, `Ctrl+Maj+F`). Casse ignorée pour un texte en minuscules. |
+| `terminal find-previous` | Occurrence précédente, plus haut. |
+| `terminal find-next` | Occurrence suivante, plus bas. |
+| `terminal clear` | Efface l'écran et l'historique (`Cmd+K` sous macOS). |
+| `terminal restart` | Arrête le processus et relance le shell, en gardant l'historique. |
+
 ## `layout` — layouts nommés
 
 Un layout nommé garde une disposition complète — zones et proportions, onglets, fichiers,

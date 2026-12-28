@@ -33,10 +33,12 @@ pub enum Error {
     #[error("création du pseudo-terminal impossible : {0}")]
     Open(#[source] Source),
     /// Le programme n'a pas pu être lancé (introuvable, non exécutable…).
-    #[error("lancement de « {program} » impossible : {source}")]
+    #[error("lancement de « {program} » impossible : {reason}")]
     Spawn {
         /// Programme lancé.
         program: String,
+        /// Raison, en clair et courte (sans la liste du `PATH`).
+        reason: String,
         /// Cause.
         #[source]
         source: Source,
@@ -224,6 +226,7 @@ impl Pty {
             .spawn_command(command)
             .map_err(|source| Error::Spawn {
                 program: program.clone(),
+                reason: spawn_reason(&source.to_string()),
                 source: source.into(),
             })?;
         // Le processus garde son côté du pseudo-terminal : fermé ici, la sortie se termine avec
@@ -375,6 +378,19 @@ impl Notify {
     }
 }
 
+/// Raison d'un échec de lancement, sans la liste du `PATH` que donne `portable-pty`.
+fn spawn_reason(message: &str) -> String {
+    let lower = message.to_lowercase();
+    if lower.contains("in path") || lower.contains("not found") || lower.contains("no such file") {
+        return "programme introuvable (vérifier [terminal] shell et le PATH)".to_owned();
+    }
+    let first = message.lines().next().unwrap_or(message);
+    match first.char_indices().nth(160) {
+        Some((end, _)) => format!("{}…", &first[..end]),
+        None => first.to_owned(),
+    }
+}
+
 fn spawn_thread(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), Error> {
     thread::Builder::new()
         .name(name.to_owned())
@@ -504,6 +520,8 @@ mod tests {
         let shell = Shell::new("cupride-programme-qui-n-existe-pas", Vec::<String>::new());
         let error = Pty::spawn(&shell, None, Size::default(), Waker::none()).unwrap_err();
         assert!(matches!(error, Error::Spawn { .. }), "{error}");
+        assert!(error.to_string().contains("introuvable"), "{error}");
+        assert!(!error.to_string().contains("PATH \""), "{error}");
         assert!(
             error
                 .to_string()

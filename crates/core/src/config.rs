@@ -160,6 +160,9 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Arguments du shell, par exemple ["-l"] pour un shell de connexion choisi ci-dessus.
 # shell_args = []
 
+# Lignes d'historique gardées par terminal (remontées à la molette ou avec Maj+Page précédente).
+# scrollback = 10000
+
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
 # indent_style = "tabs"
@@ -421,13 +424,25 @@ impl Default for LspConfig {
 }
 
 /// Section `[terminal]` : terminal intégré.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct TerminalConfig {
     /// Shell lancé ; vide : celui de l'utilisateur.
     pub shell: String,
     /// Arguments du shell.
     pub shell_args: Vec<String>,
+    /// Lignes d'historique gardées par terminal.
+    pub scrollback: usize,
+}
+
+impl Default for TerminalConfig {
+    fn default() -> Self {
+        Self {
+            shell: String::new(),
+            shell_args: Vec::new(),
+            scrollback: 10_000,
+        }
+    }
 }
 
 /// Section `[session]` : espace de travail entre deux lancements.
@@ -638,7 +653,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 13] = [
     ("explorer", &["ignored"]),
     ("window", &["quit_on_last_close", "wayland_placement"]),
     ("lsp", &["enabled", "trace"]),
-    ("terminal", &["shell", "shell_args"]),
+    ("terminal", &["shell", "shell_args", "scrollback"]),
     ("keys", &[]),
 ];
 

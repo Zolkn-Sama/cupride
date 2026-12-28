@@ -6,8 +6,10 @@ use std::time::Instant;
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::search::{Match, RegexSearch};
 use alacritty_terminal::term::{ClipboardType, Config, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as AnsiCursorShape, Processor, StdSyncHandler};
 
@@ -83,6 +85,10 @@ pub struct Cell {
     pub wide: bool,
     /// Seconde moitié d'un caractère large, ou place laissée en fin de ligne : rien à dessiner.
     pub spacer: bool,
+    /// Dans la sélection.
+    pub selected: bool,
+    /// Dans l'occurrence trouvée par la recherche.
+    pub matched: bool,
 }
 
 /// Forme du curseur.
@@ -184,7 +190,34 @@ pub struct Emulator {
     size: Size,
     /// Tout est à redessiner (palette, focus), en plus des lignes modifiées.
     full_damage: bool,
+    /// Recherche en cours : motif, automate, occurrence affichée.
+    search: Option<Search>,
 }
+
+/// Recherche dans la sortie.
+struct Search {
+    pattern: String,
+    regex: RegexSearch,
+    found: Option<Match>,
+}
+
+/// Unité de la sélection à la souris.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionKind {
+    /// Caractère par caractère (clic simple).
+    Simple,
+    /// Mot par mot (double clic).
+    Word,
+    /// Ligne par ligne (triple clic).
+    Line,
+    /// Rectangle (Alt+glisser).
+    Block,
+}
+
+/// Motif de recherche invalide.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("motif de recherche invalide : {0}")]
+pub struct FindError(String);
 
 impl std::fmt::Debug for Emulator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -214,6 +247,7 @@ impl Emulator {
             mouse: MouseState::default(),
             size,
             full_damage: false,
+            search: None,
         }
     }
 
@@ -353,14 +387,171 @@ impl Emulator {
         damage
     }
 
+    /// Point de la grille pour une cellule de la zone visible.
+    fn grid_point(&self, line: usize, column: usize) -> Point {
+        let grid = self.term.grid();
+        let line = line.min(grid.screen_lines().saturating_sub(1));
+        Point::new(
+            Line(line as i32 - grid.display_offset() as i32),
+            Column(column.min(grid.columns().saturating_sub(1))),
+        )
+    }
+
+    /// Commence une sélection à la cellule (`line`, `column`) de la zone visible.
+    pub fn start_selection(&mut self, kind: SelectionKind, line: usize, column: usize) {
+        let ty = match kind {
+            SelectionKind::Simple => SelectionType::Simple,
+            SelectionKind::Word => SelectionType::Semantic,
+            SelectionKind::Line => SelectionType::Lines,
+            SelectionKind::Block => SelectionType::Block,
+        };
+        let point = self.grid_point(line, column);
+        self.term.selection = Some(Selection::new(ty, point, Side::Left));
+        self.full_damage = true;
+    }
+
+    /// Prolonge la sélection jusqu'à la cellule (`line`, `column`), comprise.
+    pub fn update_selection(&mut self, line: usize, column: usize) {
+        let point = self.grid_point(line, column);
+        if let Some(selection) = &mut self.term.selection {
+            selection.update(point, Side::Right);
+            self.full_damage = true;
+        }
+    }
+
+    /// Une sélection est commencée.
+    pub fn has_selection(&self) -> bool {
+        self.term.selection.is_some()
+    }
+
+    /// Efface la sélection.
+    pub fn clear_selection(&mut self) {
+        if self.term.selection.take().is_some() {
+            self.full_damage = true;
+        }
+    }
+
+    /// Texte sélectionné, s'il y en a.
+    pub fn selection_text(&self) -> Option<String> {
+        self.term
+            .selection_to_string()
+            .filter(|text| !text.is_empty())
+    }
+
+    /// Cherche `pattern` dans la sortie et l'historique (sans tenir compte de la casse si le
+    /// motif est en minuscules), vers le haut (`backward`) ou le bas depuis l'occurrence
+    /// affichée, et fait défiler jusqu'à l'occurrence trouvée. `Ok(false)` : aucune occurrence.
+    pub fn find(&mut self, pattern: &str, backward: bool) -> Result<bool, FindError> {
+        if pattern.is_empty() {
+            self.clear_search();
+            return Ok(false);
+        }
+        if self.search.as_ref().is_none_or(|s| s.pattern != pattern) {
+            let mut regex = String::new();
+            if !pattern.chars().any(char::is_uppercase) {
+                regex.push_str("(?i)");
+            }
+            regex.push_str(&escape_regex(pattern));
+            let compiled = RegexSearch::new(&regex).map_err(|e| FindError(e.to_string()))?;
+            self.search = Some(Search {
+                pattern: pattern.to_owned(),
+                regex: compiled,
+                found: None,
+            });
+        }
+        let direction = if backward {
+            Direction::Left
+        } else {
+            Direction::Right
+        };
+        let grid = self.term.grid();
+        let Some(search) = &mut self.search else {
+            return Ok(false);
+        };
+        // Depuis l'occurrence affichée ; la première fois, depuis le curseur (vers le haut) ou
+        // le haut de l'historique (vers le bas).
+        let columns = grid.columns();
+        let top = Line(-(grid.history_size() as i32));
+        let bottom = Line(grid.screen_lines() as i32 - 1);
+        // Cellule voisine, en passant d'une ligne à l'autre (et d'un bout à l'autre).
+        let step = |point: Point, forward: bool| -> Point {
+            if forward {
+                if point.column.0 + 1 < columns {
+                    Point::new(point.line, point.column + 1)
+                } else if point.line < bottom {
+                    Point::new(point.line + 1, Column(0))
+                } else {
+                    Point::new(top, Column(0))
+                }
+            } else if point.column.0 > 0 {
+                Point::new(point.line, point.column - 1)
+            } else if point.line > top {
+                Point::new(point.line - 1, Column(columns - 1))
+            } else {
+                Point::new(bottom, Column(columns - 1))
+            }
+        };
+        // Depuis la cellule qui suit (ou précède) l'occurrence affichée, celle-ci comprise.
+        let (origin, side) = match (&search.found, backward) {
+            (Some(found), true) => (step(*found.start(), false), Side::Right),
+            (Some(found), false) => (step(*found.end(), true), Side::Left),
+            (None, true) => (grid.cursor.point, Side::Right),
+            (None, false) => (Point::new(top, Column(0)), Side::Left),
+        };
+        let found = self
+            .term
+            .search_next(&mut search.regex, origin, direction, side, None);
+        search.found = found.clone();
+        self.full_damage = true;
+        match found {
+            Some(found) => {
+                self.term.scroll_to_point(*found.start());
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Texte cherché en cours.
+    pub fn search_pattern(&self) -> Option<&str> {
+        self.search.as_ref().map(|s| s.pattern.as_str())
+    }
+
+    /// Arrête la recherche : plus d'occurrence en surbrillance.
+    pub fn clear_search(&mut self) {
+        if self.search.take().is_some() {
+            self.full_damage = true;
+        }
+    }
+
+    /// Efface l'historique et l'écran (le programme garde la main ; le shell réaffiche son
+    /// invite à la prochaine ligne).
+    pub fn clear(&mut self) {
+        // Comme `clear` : curseur en haut (H), écran (2J, qui le pousse dans l'historique), puis
+        // historique (3J).
+        self.parser.advance(&mut self.term, b"\x1b[H\x1b[2J\x1b[3J");
+        self.term.selection = None;
+        self.search = None;
+        self.full_damage = true;
+        self.effects();
+    }
+
     /// Ligne `line` de la zone visible.
     pub fn row(&self, line: usize) -> Vec<Cell> {
         let grid = self.term.grid();
         let colors = self.term.colors();
         let offset = grid.display_offset() as i32;
-        let row = &grid[Line(line as i32 - offset)];
+        let grid_line = Line(line as i32 - offset);
+        let row = &grid[grid_line];
+        let selection = self
+            .term
+            .selection
+            .as_ref()
+            .and_then(|s| s.to_range(&self.term));
+        let found = self.search.as_ref().and_then(|s| s.found.clone());
         (0..grid.columns())
             .map(|column| {
+                let point = Point::new(grid_line, Column(column));
                 let cell = &row[Column(column)];
                 let flags = cell.flags;
                 let mut fg = self.palette.resolve(colors, cell.fg);
@@ -401,6 +592,8 @@ impl Emulator {
                     strikeout: flags.contains(Flags::STRIKEOUT),
                     wide: flags.contains(Flags::WIDE_CHAR),
                     spacer,
+                    selected: selection.as_ref().is_some_and(|s| s.contains(point)),
+                    matched: found.as_ref().is_some_and(|m| m.contains(&point)),
                 }
             })
             .collect()
@@ -491,6 +684,18 @@ impl Emulator {
             })
             .collect()
     }
+}
+
+/// Motif littéral pour l'expression régulière de la recherche.
+fn escape_regex(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(c) {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
 }
 
 fn underline(flags: Flags) -> Underline {
@@ -717,6 +922,64 @@ mod tests {
         assert_eq!(term.row(0)[0].fg, Rgb::hex(0x123456));
         assert_eq!(term.cursor().color, Some(Rgb::hex(0xff8800)));
         assert_eq!(term.take_damage(), Damage::Full);
+    }
+
+    #[test]
+    fn selection_et_copie() {
+        let mut term = emulator();
+        term.advance(b"bonjour le monde\r\nsuite");
+        term.start_selection(SelectionKind::Simple, 0, 8);
+        term.update_selection(0, 9);
+        assert_eq!(term.selection_text().as_deref(), Some("le"));
+        let row = term.row(0);
+        assert!(row[8].selected && row[9].selected && !row[10].selected);
+        term.start_selection(SelectionKind::Word, 0, 2);
+        assert_eq!(term.selection_text().as_deref(), Some("bonjour"));
+        term.start_selection(SelectionKind::Line, 1, 0);
+        assert_eq!(term.selection_text().as_deref(), Some("suite\n"));
+        term.clear_selection();
+        assert_eq!(term.selection_text(), None);
+    }
+
+    #[test]
+    fn recherche_dans_l_historique() {
+        let mut term = emulator();
+        for i in 0..12 {
+            term.advance(format!("ligne {i} erreur:{i}\r\n").as_bytes());
+        }
+        // Vers le haut depuis le curseur : la dernière occurrence.
+        assert_eq!(term.find("erreur:1", true), Ok(true));
+        let visible = |term: &Emulator| {
+            (0..5)
+                .find(|&l| term.row(l).iter().any(|c| c.matched))
+                .map(|l| term.row_text(l))
+        };
+        assert_eq!(visible(&term).as_deref(), Some("ligne 11 erreur:11"));
+        assert_eq!(term.find("erreur:1", true), Ok(true));
+        assert_eq!(visible(&term).as_deref(), Some("ligne 10 erreur:10"));
+        assert_eq!(term.find("erreur:1", true), Ok(true));
+        assert_eq!(visible(&term).as_deref(), Some("ligne 1 erreur:1"));
+        assert!(term.display_offset() > 0, "occurrence dans l'historique");
+        // Casse ignorée pour un motif en minuscules, respectée sinon ; caractères spéciaux
+        // littéraux.
+        assert_eq!(term.find("LIGNE 3", false), Ok(false));
+        assert_eq!(term.find("Erreur:3", false), Ok(false));
+        assert_eq!(term.find("ERREUR".to_lowercase().as_str(), false), Ok(true));
+        assert_eq!(term.find("erreur:(", false), Ok(false));
+        assert_eq!(term.find("introuvable", true), Ok(false));
+        term.clear_search();
+        assert_eq!(term.search_pattern(), None);
+    }
+
+    #[test]
+    fn effacer() {
+        let mut term = emulator();
+        for i in 0..10 {
+            term.advance(format!("ligne {i}\r\n").as_bytes());
+        }
+        term.clear();
+        assert_eq!(term.history_len(), 0);
+        assert_eq!(term.screen_text().trim(), "");
     }
 
     #[test]

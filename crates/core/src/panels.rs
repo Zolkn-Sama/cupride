@@ -245,6 +245,48 @@ impl Editor {
         panel
     }
 
+    /// Ouvre un terminal et lui donne le focus : en onglet à côté d'un terminal de la fenêtre
+    /// active s'il y en a un, sinon dans une nouvelle zone en bas (`height` : part de la
+    /// fenêtre).
+    pub fn open_terminal_panel(&mut self, height: f32) -> PanelId {
+        let neighbor = self.workspace().tree().panels().into_iter().find(|p| {
+            self.workspace()
+                .panel(*p)
+                .is_some_and(|m| m.kind().as_str() == PanelKind::TERMINAL)
+        });
+        let kind = PanelKind::new(PanelKind::TERMINAL);
+        if let Some(neighbor) = neighbor {
+            let panel = self.workspace_mut().create(kind);
+            if let Err(error) = self.workspace_mut().tree_mut().add(panel, Some(neighbor)) {
+                debug_assert!(false, "panneau neuf non placé : {error}");
+            }
+            self.focus_panel(panel);
+            return panel;
+        }
+        if self.workspace().tree().is_empty() {
+            return self.open_panel(kind, NewPanel::Tab);
+        }
+        let panel = self.open_panel(kind, NewPanel::Split(Direction::Down));
+        let metrics = self.layout_metrics();
+        let total = metrics.area.height;
+        let current = self
+            .workspace()
+            .tree()
+            .areas(metrics.area, metrics.gap)
+            .iter()
+            .find(|a| a.group.contains(panel))
+            .map_or(total / 2.0, |a| a.bounds.height);
+        self.workspace_mut().tree_mut().resize(
+            panel,
+            cupride_layout::Axis::Vertical,
+            total * height - current,
+            metrics.area,
+            metrics.gap,
+            metrics.min_size,
+        );
+        panel
+    }
+
     /// Crée le panneau éditeur et le place, sans lui donner le focus.
     fn place_editor(&mut self, document: DocumentId, place: NewPanel) -> PanelId {
         let panel = self

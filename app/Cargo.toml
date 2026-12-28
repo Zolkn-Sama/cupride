@@ -15,6 +15,7 @@ clap.workspace = true
 cupride-core.workspace = true
 cupride-ipc.workspace = true
 cupride-render.workspace = true
+cupride-terminal.workspace = true
 cupride-ui.workspace = true
 directories.workspace = true
 ignore.workspace = true

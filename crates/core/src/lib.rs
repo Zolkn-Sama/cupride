@@ -52,4 +52,4 @@ pub use cupride_text as text;
 pub use document::{DiskState, Document, DocumentError, LineEnding};
 pub use editor::{DocumentId, Editor, TrashFn};
 pub use panels::{LayoutMetrics, NewPanel};
-pub use ui_request::UiRequest;
+pub use ui_request::{TerminalAction, UiRequest};

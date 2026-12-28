@@ -26,6 +26,13 @@ pub enum UiRequest {
     ProjectSearch(u64),
     /// Montrer ce fichier ou ce dossier dans l'explorateur (dossiers parents dépliés).
     Reveal(std::path::PathBuf),
+    /// Agir sur le terminal du panneau `panel`.
+    Terminal {
+        /// Panneau du terminal.
+        panel: cupride_layout::PanelId,
+        /// Action.
+        action: TerminalAction,
+    },
     /// Placer la fenêtre sur l'écran `monitor` (numéro, à partir de 1).
     PlaceWindow {
         /// Fenêtre à placer.
@@ -33,4 +40,23 @@ pub enum UiRequest {
         /// Numéro de l'écran.
         monitor: usize,
     },
+}
+
+/// Action sur un terminal, faite par l'interface qui tient son processus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalAction {
+    /// Copier la sélection.
+    Copy,
+    /// Coller le presse-papiers.
+    Paste,
+    /// Effacer l'écran et l'historique.
+    Clear,
+    /// Relancer le shell.
+    Restart,
+    /// Chercher ce texte dans la sortie, en remontant.
+    Find(String),
+    /// Occurrence suivante (plus bas).
+    FindNext,
+    /// Occurrence précédente (plus haut).
+    FindPrevious,
 }
