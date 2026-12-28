@@ -12,6 +12,7 @@ mod manager;
 mod manifest;
 mod registry;
 mod resolve;
+mod suggest;
 
 pub use http::{HttpIndex, download, source};
 pub use install::{
@@ -27,3 +28,4 @@ pub use registry::{
     RegistryError, Release, SNAPSHOT_FILE, UpdateReport, sha256_hex, write_index,
 };
 pub use resolve::{LOCK_FILE, Lock, Locked, Resolution, ResolveError, resolve};
+pub use suggest::{ProjectFiles, Suggestion, project_files, suggestions};

@@ -727,6 +727,7 @@ installés sont branchés aussitôt (commandes d'un plugin, thème, raccourcis).
 | `pkg search [texte]` | Cherche dans le registre (nom, description, catégorie, mots-clés). |
 | `pkg list` | Paquets installés, et les mises à jour disponibles. |
 | `pkg info <paquet>` | Fiche : description, type, catégorie, licence, auteurs, dépendances, permissions, versions, version installée. |
+| `pkg suggest` | Paquets de langage suggérés pour les fichiers du projet ouvert (rien n'est installé). |
 | `pkg publish [dossier] [--key-id <id>] [--archives <adresse>]` | Prépare la publication d'un paquet (le projet ouvert par défaut) : vérification, empaquetage, signature, entrée d'index. Voir [packages.md](packages.md#publier-un-paquet). |
 
 ## `layout` — layouts nommés

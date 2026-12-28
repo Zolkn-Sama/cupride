@@ -109,6 +109,15 @@ pub struct Release {
     /// Téléchargements, pour la popularité.
     #[serde(default)]
     pub downloads: u64,
+    /// Paquet de langage : nom du langage, pour les suggestions.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    /// Paquet de langage : extensions de ses fichiers, pour les suggestions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
+    /// Paquet de langage : noms de ses fichiers (`Makefile`…), pour les suggestions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filenames: Vec<String>,
 }
 
 impl Release {
@@ -141,6 +150,21 @@ impl Release {
             yanked: false,
             yank_reason: None,
             downloads: 0,
+            language: manifest
+                .language
+                .as_ref()
+                .map(|l| l.name.clone())
+                .unwrap_or_default(),
+            extensions: manifest
+                .language
+                .as_ref()
+                .map(|l| l.extensions.clone())
+                .unwrap_or_default(),
+            filenames: manifest
+                .language
+                .as_ref()
+                .map(|l| l.filenames.clone())
+                .unwrap_or_default(),
         }
     }
 }
@@ -441,6 +465,9 @@ pub(crate) mod tests {
             yanked: false,
             yank_reason: None,
             downloads: 0,
+            language: String::new(),
+            extensions: vec![],
+            filenames: vec![],
         }
     }
 

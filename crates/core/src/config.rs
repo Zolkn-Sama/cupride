@@ -178,6 +178,9 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Registre des paquets (pkg install, pkg search) : adresse de l'index (fichiers bruts d'un dépôt
 # Git) ou dossier local.
 # registry = "https://raw.githubusercontent.com/Zolkn-Sama/cupride-registry/main"
+# Suggérer, à l'ouverture d'un projet, les paquets de langage de ses fichiers (jamais installés
+# sans vous).
+# suggestions = true
 
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
@@ -449,12 +452,16 @@ pub const DEFAULT_REGISTRY: &str =
 pub struct PackagesConfig {
     /// Registre : adresse HTTPS de l'index (fichiers bruts d'un dépôt Git) ou dossier local.
     pub registry: String,
+    /// Suggérer les paquets de langage des fichiers du projet (jamais installés sans
+    /// l'utilisateur).
+    pub suggestions: bool,
 }
 
 impl Default for PackagesConfig {
     fn default() -> Self {
         Self {
             registry: DEFAULT_REGISTRY.to_owned(),
+            suggestions: true,
         }
     }
 }
@@ -723,7 +730,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 15] = [
     ("lsp", &["enabled", "trace"]),
     ("terminal", &["shell", "shell_args", "scrollback"]),
     ("plugins", &["enabled", "paths"]),
-    ("packages", &["registry"]),
+    ("packages", &["registry", "suggestions"]),
     ("keys", &[]),
 ];
 

@@ -194,6 +194,19 @@ La coloration et la structure viennent du paquet seul ; l'autocomplétion, la na
 diagnostics viennent du serveur de langage, à installer à part (son absence est signalée avec la
 façon de l'installer).
 
+## Suggestions
+
+À l'ouverture d'un projet, CuprIDE parcourt ses fichiers (au plus 20 000 ; dossiers cachés,
+`target`, `node_modules`, `build`, `dist`, `.venv`, `__pycache__` exclus) et suggère, par une
+notification, les paquets de langage du registre qui couvrent leurs extensions ou leurs noms
+(`Makefile`…) : seulement pour des langages que l'IDE ne prend pas encore en charge, et des
+paquets non installés, les plus utiles d'abord. **Rien n'est installé automatiquement** : la
+notification donne la commande `pkg install …` à lancer. `pkg suggest` refait la suggestion à la
+demande ; `[packages] suggestions = false` désactive la suggestion à l'ouverture.
+
+Les extensions et noms de fichiers d'un paquet de langage sont repris de son manifeste dans
+l'index (`language`, `extensions`, `filenames` de chaque `[[release]]`).
+
 ## Construire le registre
 
 L'outil `cupride-registry` construit l'index et les archives à partir des dossiers sources :

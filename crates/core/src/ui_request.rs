@@ -140,6 +140,14 @@ pub enum PackageAction {
     Info(String),
     /// Revenir à la version précédente.
     Rollback(String),
+    /// Suggérer les paquets de langage des fichiers du projet `project` (`automatic` : à
+    /// l'ouverture, silencieux sans suggestion).
+    Suggest {
+        /// Dossier du projet.
+        project: std::path::PathBuf,
+        /// Suggestion automatique (ouverture du projet).
+        automatic: bool,
+    },
     /// Préparer la publication d'un paquet (dossier source, projet par défaut).
     Publish {
         /// Dossier du paquet.
