@@ -1,0 +1,81 @@
+# API des plugins
+
+Un plugin de CuprIDE est un **composant WebAssembly** qui réalise le monde `plugin` du paquet WIT
+`cupride:plugin`. Il est isolé : il n'accède à l'IDE, aux fichiers ou au presse-papiers qu'à
+travers les interfaces de l'hôte, qui vérifie ses permissions à chaque appel. Un appel refusé
+renvoie l'erreur `denied`, jamais un plantage ; un plugin qui plante est désactivé, l'IDE
+continue.
+
+La description complète, avec la documentation de chaque type et de chaque fonction, est le
+fichier [`crates/plugin-api/wit/cupride.wit`](../crates/plugin-api/wit/cupride.wit). Les outils
+des auteurs de plugins (`wit-bindgen`, `cargo component`) en génèrent les liaisons.
+
+## Version et compatibilité
+
+Version actuelle de l'API : **0.1.0**. Elle est déclarée dans le WIT
+(`package cupride:plugin@0.1.0;`) et dans le manifeste de chaque plugin, qui indique la version
+pour laquelle il a été construit. L'IDE refuse de charger un plugin incompatible, avec un message
+qui dit lequel des deux mettre à jour.
+
+| Changement de l'API | Version |
+|---|---|
+| Fonction, type ou interface **retiré**, signature **modifiée**, sens d'une fonction changé | majeure (`1.0.0` → `2.0.0`) |
+| Fonction, type, interface ou cas de `variant` **ajouté** | mineure (`1.2.0` → `1.3.0`) |
+| Documentation, comportement corrigé sans changer les interfaces | correctif (`1.2.0` → `1.2.1`) |
+
+Un IDE de version d'API **H** charge un plugin construit pour **P** si :
+
+- `P.majeure == H.majeure` ;
+- avant 1.0 (`0.x`), `P.mineure == H.mineure` : tant que l'API se stabilise, chaque version
+  mineure peut changer les interfaces ;
+- à partir de 1.0, `P.mineure <= H.mineure` : un plugin plus ancien fonctionne avec un IDE plus
+  récent, l'inverse non (il utiliserait des fonctions que l'IDE n'a pas) ;
+- le correctif n'intervient jamais.
+
+| IDE | Plugin | Résultat |
+|---|---|---|
+| 0.1.2 | 0.1.0 | chargé |
+| 0.2.0 | 0.1.0 | refusé : plugin à mettre à jour |
+| 1.4.0 | 1.2.3 | chargé |
+| 1.4.0 | 1.5.0 | refusé : IDE à mettre à jour |
+| 2.0.0 | 1.4.0 | refusé : plugin à mettre à jour |
+
+Les anciennes versions du WIT restent dans l'historique du dépôt (étiquettes de version).
+
+## Ce que l'hôte fournit
+
+| Interface | Rôle | Permission |
+|---|---|---|
+| `log` | Écrire dans le journal de l'IDE (cible `cupride_plugins::<plugin>`). | — |
+| `commands` | Enregistrer les commandes du plugin (nom, description, arguments, raccourci par défaut) ; exécuter une ligne de commande de l'IDE. | `commands` pour exécuter |
+| `documents` | Lister les documents ouverts, lire leur texte, leurs lignes et leurs sélections ; appliquer des remplacements (une modification annulable) ; ouvrir un fichier. | `documents.write` pour modifier ou ouvrir |
+| `panels` | Déclarer un type de panneau ; fournir son contenu (lignes de texte stylées, sélectionnables) et son titre. | — |
+| `ui` | Notifications ; éléments de la barre d'état. | — |
+| `files` | Lire, écrire, lister des fichiers. | `files`, avec une portée (dossiers) |
+| `clipboard` | Lire et remplacer le texte du presse-papiers. | `clipboard` |
+
+Les noms donnés par un plugin sont toujours préfixés par l'hôte : la commande `format` du plugin
+`prettier` devient `prettier format`, son panneau `apercu` devient `prettier.apercu`, son
+élément de barre d'état `etat` devient `prettier.etat`. Deux plugins ne peuvent pas entrer en
+conflit, ni masquer une commande de l'IDE.
+
+Les positions sont en lignes et colonnes **à partir de 0**, la colonne en caractères (valeurs
+scalaires Unicode), quelle que soit la représentation interne du texte. Les couleurs sont des
+**rôles du thème** (`accent`, `muted`, `error`…), jamais des valeurs : un plugin suit le thème
+choisi par l'utilisateur.
+
+## Ce que le plugin exporte
+
+L'interface `guest` est appelée par l'hôte :
+
+| Fonction | Quand |
+|---|---|
+| `activate(api-version)` | Au chargement : enregistrer commandes et panneaux. Une erreur désactive le plugin. |
+| `run-command(name, arguments)` | Une commande du plugin est exécutée (palette, raccourci, ligne de commande, CLI externe). |
+| `on-event(event)` | Un événement auquel le plugin s'est abonné : document ouvert, enregistré, fermé, modifié ; document actif changé. |
+| `panel-opened(panel, kind)` | Un panneau du plugin s'ouvre ou change de taille. |
+| `panel-activated(panel, value)` | Entrée ou double clic sur une ligne sélectionnable d'un panneau du plugin. |
+| `deactivate()` | Avant le déchargement. |
+
+Chaque appel a une durée et une mémoire limitées : un plugin bloqué ou trop gourmand est arrêté
+et désactivé, avec une notification.
