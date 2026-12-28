@@ -142,6 +142,26 @@ macro_rules! plugin {
         // tests et l'analyse, ces noms ne sont pas valides pour l'éditeur de liens).
         #[cfg(target_arch = "wasm32")]
         $crate::bindings::__export_guest!(__CuprideGuest with_types_in $crate::bindings);
+
+        /// En natif : les fonctions du plugin restent référencées (tests, analyse).
+        #[cfg(not(target_arch = "wasm32"))]
+        #[doc(hidden)]
+        pub fn __cupride_plugin_entries() -> usize {
+            use $crate::bindings::exports::cupride::plugin::guest::Guest as _;
+            let entries: [usize; 6] = [
+                __CuprideGuest::activate as fn(String) -> Result<(), String> as usize,
+                __CuprideGuest::run_command
+                    as fn(String, Vec<String>) -> Result<Option<String>, String>
+                    as usize,
+                __CuprideGuest::on_event
+                    as fn($crate::bindings::exports::cupride::plugin::guest::Event)
+                    as usize,
+                __CuprideGuest::panel_opened as fn(u64, String) as usize,
+                __CuprideGuest::panel_activated as fn(u64, String) as usize,
+                __CuprideGuest::deactivate as fn() as usize,
+            ];
+            entries.len()
+        }
     };
 }
 
