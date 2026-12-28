@@ -130,7 +130,6 @@ pub fn host() -> PluginHost {
         call: Duration::from_millis(300),
         activation: Duration::from_millis(500),
     })
-    .expect("hôte")
 }
 
 /// Import de `ui.notify(level, message)`.

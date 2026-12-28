@@ -24,7 +24,7 @@ mod permissions;
 mod state;
 
 pub use host::{CallError, Limits, LoadError, PluginHost, PluginState};
-pub use manifest::{MANIFEST_FILE, Manifest, valid_name};
+pub use manifest::{EVENTS, MANIFEST_FILE, Manifest, PanelDecl, Trigger, valid_name};
 pub use permissions::{
     DocumentsAccess, Effective, FileScope, Grants, PathVars, Permission, Permissions,
 };

@@ -142,3 +142,19 @@ l'événement clavier à la présentation de l'image : chaque frappe au niveau `
 
 Lecture : moins d'un dixième de milliseconde pour 5 000 commandes : la liste suit la frappe sans
 délai perceptible, sans index ni recherche en arrière-plan.
+
+### 2026-12-28 — PLUG-04, plugins installés au démarrage
+
+- Machine : Apple M3 Pro, 18 Go, macOS ; Rust 1.95.0
+- Commande : `cargo test --release -p cupride-plugin-host --test lazy demarrage -- --nocapture`
+- 500 plugins installés, chacun avec un déclencheur qui ne se produit pas (`language:Cobol`)
+
+| Étape | Temps |
+|---|---|
+| Découverte des 500 plugins (lecture et vérification des manifestes) | 7,8 ms (debug : 15 ms) |
+| Compilation de composants, moteur WebAssembly, thread du chien de garde | aucun |
+
+Lecture : au démarrage, seuls les manifestes sont lus ; aucun composant n'est compilé ni
+instancié, et le moteur `wasmtime` n'existe pas tant qu'aucun plugin n'est déclenché. Le coût d'un
+plugin installé est celui de la lecture d'un petit fichier TOML (environ 16 µs) : des centaines de
+plugins ne changent pas le démarrage de façon perceptible.

@@ -6,6 +6,18 @@
 //! api = "0.1.0"             # version de l'API des plugins pour laquelle il est construit
 //! description = "Dit bonjour"
 //! component = "plugin.wasm" # composant WebAssembly, relatif au dossier (par défaut)
+//! activation = ["language:Rust"]  # déclencheurs : "startup", "language:<Nom>"
+//! events = ["saved"]        # événements reçus : opened, saved, closed, changed, focus-changed
+//!
+//! [[command]]               # commandes visibles avant le chargement ; les appeler le charge
+//! name = "dire"
+//! description = "Dit bonjour"
+//! keys = "mod+shift+y"      # raccourci par défaut, remplaçable dans [keys]
+//! arguments = [{ name = "nom", help = "Qui saluer", required = false }]
+//!
+//! [[panel]]                 # types de panneaux ; en ouvrir un le charge
+//! name = "apercu"
+//! title = "Aperçu"
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -14,6 +26,69 @@ use cupride_plugin_api::ApiVersion;
 use serde::Deserialize;
 
 use crate::permissions::Permissions;
+use crate::state::PluginCommand;
+
+/// Ce qui charge un plugin.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Trigger {
+    /// Lancement de l'IDE.
+    Startup,
+    /// Ouverture d'un document de ce langage (nom affiché : `Rust`, `Markdown`…).
+    Language(String),
+    /// Appel d'une commande du plugin.
+    Command(String),
+    /// Ouverture d'un panneau du plugin.
+    Panel(String),
+}
+
+impl std::str::FromStr for Trigger {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text.split_once(':') {
+            None if text == "startup" => Ok(Self::Startup),
+            Some(("language", name)) if !name.is_empty() => Ok(Self::Language(name.to_owned())),
+            _ => Err(format!(
+                "déclencheur inconnu : « {text} » (startup, language:<Nom>)"
+            )),
+        }
+    }
+}
+
+/// Événements auxquels un plugin s'abonne.
+pub const EVENTS: [&str; 5] = ["opened", "saved", "closed", "changed", "focus-changed"];
+
+/// Type de panneau déclaré.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelDecl {
+    /// Nom, sans préfixe.
+    pub name: String,
+    /// Titre des onglets.
+    pub title: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawArgument {
+    name: String,
+    #[serde(default)]
+    help: String,
+    #[serde(default)]
+    required: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCommand {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    keys: Option<String>,
+    #[serde(default)]
+    arguments: Vec<RawArgument>,
+}
 
 /// Nom du fichier du manifeste.
 pub const MANIFEST_FILE: &str = "plugin.toml";
@@ -35,6 +110,14 @@ pub struct Manifest {
     pub dir: PathBuf,
     /// Permissions déclarées.
     pub permissions: Permissions,
+    /// Déclencheurs du chargement (en plus des commandes et des panneaux).
+    pub activation: Vec<Trigger>,
+    /// Événements reçus par le plugin.
+    pub events: Vec<String>,
+    /// Commandes déclarées.
+    pub commands: Vec<PluginCommand>,
+    /// Types de panneaux déclarés.
+    pub panels: Vec<PanelDecl>,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +132,23 @@ struct Raw {
     component: PathBuf,
     #[serde(default)]
     permissions: Permissions,
+    #[serde(default)]
+    activation: Vec<String>,
+    #[serde(default)]
+    events: Vec<String>,
+    #[serde(default, rename = "command")]
+    commands: Vec<RawCommand>,
+    #[serde(default, rename = "panel")]
+    panels: Vec<PanelDecl>,
+}
+
+/// Nom donné par un plugin à une commande ou un panneau.
+pub(crate) fn valid_local_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 60
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 fn default_component() -> PathBuf {
@@ -85,6 +185,45 @@ impl Manifest {
         }
         let api = raw.api.parse::<ApiVersion>().map_err(|e| e.to_string())?;
         raw.permissions.validate()?;
+        let activation = raw
+            .activation
+            .iter()
+            .map(|t| t.parse())
+            .collect::<Result<Vec<Trigger>, String>>()?;
+        if let Some(event) = raw.events.iter().find(|e| !EVENTS.contains(&e.as_str())) {
+            return Err(format!(
+                "événement inconnu : « {event} » ({})",
+                EVENTS.join(", ")
+            ));
+        }
+        let mut commands = Vec::new();
+        for command in raw.commands {
+            if !valid_local_name(&command.name) {
+                return Err(format!("nom de commande invalide : « {} »", command.name));
+            }
+            if commands
+                .iter()
+                .any(|c: &PluginCommand| c.name == command.name)
+            {
+                return Err(format!(
+                    "commande déclarée deux fois : « {} »",
+                    command.name
+                ));
+            }
+            commands.push(PluginCommand {
+                name: command.name,
+                description: command.description,
+                arguments: command
+                    .arguments
+                    .into_iter()
+                    .map(|a| (a.name, a.help, a.required))
+                    .collect(),
+                default_keys: command.keys,
+            });
+        }
+        if let Some(panel) = raw.panels.iter().find(|p| !valid_local_name(&p.name)) {
+            return Err(format!("nom de panneau invalide : « {} »", panel.name));
+        }
         Ok(Self {
             name: raw.name,
             version: raw.version,
@@ -93,7 +232,20 @@ impl Manifest {
             component: dir.join(raw.component),
             dir: dir.to_path_buf(),
             permissions: raw.permissions,
+            activation,
+            events: raw.events,
+            commands,
+            panels: raw.panels,
         })
+    }
+
+    /// Le plugin est-il chargé par ce déclencheur ?
+    pub fn triggered_by(&self, trigger: &Trigger) -> bool {
+        match trigger {
+            Trigger::Command(name) => self.commands.iter().any(|c| &c.name == name),
+            Trigger::Panel(name) => self.panels.iter().any(|p| &p.name == name),
+            other => self.activation.contains(other),
+        }
     }
 }
 
@@ -114,6 +266,52 @@ mod tests {
             manifest.component,
             Path::new("/plugins/bonjour/plugin.wasm")
         );
+    }
+
+    #[test]
+    fn declencheurs_commandes_et_panneaux() {
+        let manifest = Manifest::parse(
+            r#"name = "md"
+version = "1.0.0"
+api = "0.1.0"
+activation = ["language:Markdown"]
+events = ["saved"]
+
+[[command]]
+name = "apercu"
+description = "Aperçu du document"
+keys = "mod+k v"
+arguments = [{ name = "theme", help = "Thème", required = false }]
+
+[[panel]]
+name = "apercu"
+title = "Aperçu"
+"#,
+            Path::new("/p"),
+        )
+        .unwrap();
+        assert!(manifest.triggered_by(&Trigger::Language("Markdown".to_owned())));
+        assert!(!manifest.triggered_by(&Trigger::Language("Rust".to_owned())));
+        assert!(!manifest.triggered_by(&Trigger::Startup));
+        assert!(manifest.triggered_by(&Trigger::Command("apercu".to_owned())));
+        assert!(manifest.triggered_by(&Trigger::Panel("apercu".to_owned())));
+        assert_eq!(
+            manifest.commands[0].default_keys.as_deref(),
+            Some("mod+k v")
+        );
+        let base = "name = \"a\"\nversion = \"1\"\napi = \"0.1.0\"\n";
+        for bad in [
+            "activation = [\"toujours\"]\n",
+            "events = [\"clic\"]\n",
+            "[[command]]\nname = \"Dire\"\n",
+            "[[command]]\nname = \"d\"\n[[command]]\nname = \"d\"\n",
+            "[[panel]]\nname = \"x y\"\ntitle = \"t\"\n",
+        ] {
+            assert!(
+                Manifest::parse(&format!("{base}{bad}"), Path::new("/p")).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

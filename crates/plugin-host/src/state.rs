@@ -223,14 +223,7 @@ impl HostState {
     }
 }
 
-/// Nom donné par un plugin à une commande, un panneau, un élément : un identifiant simple.
-fn valid_local_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 60
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
+use crate::manifest::valid_local_name;
 
 fn info(document: &DocumentSnapshot) -> documents::Info {
     documents::Info {

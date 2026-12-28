@@ -20,7 +20,35 @@ version = "1.0.0"
 api = "0.1.0"               # version de l'API pour laquelle il est construit
 description = "Dit bonjour"
 component = "plugin.wasm"   # relatif au dossier (valeur par défaut)
+activation = ["language:Markdown"]  # déclencheurs : "startup", "language:<Nom>"
+events = ["saved"]          # événements reçus : opened, saved, closed, changed, focus-changed
+
+[[command]]                 # commandes visibles avant le chargement
+name = "apercu"
+description = "Aperçu du document"
+keys = "mod+k v"            # raccourci par défaut, remplaçable dans [keys]
+arguments = [{ name = "theme", help = "Thème", required = false }]
+
+[[panel]]                   # types de panneaux
+name = "apercu"
+title = "Aperçu"
 ```
+
+## Chargement à la demande
+
+Au lancement, l'IDE ne lit que les manifestes des plugins installés : aucun composant n'est
+compilé, et le moteur WebAssembly n'est créé qu'au premier plugin chargé. Un plugin est chargé
+(compilé, instancié, puis `activate`) au premier de ses déclencheurs :
+
+- `startup` : au lancement ;
+- `language:<Nom>` : à l'ouverture d'un document de ce langage (nom affiché dans la barre
+  d'état : `Rust`, `Markdown`…) ;
+- l'appel d'une de ses commandes déclarées, ou l'ouverture d'un de ses panneaux déclarés.
+
+Un plugin sans déclencheur qui ne se produit jamais ne coûte ni mémoire ni CPU. Ses commandes et
+ses raccourcis sont pourtant visibles dès le lancement (palette, `keys list`), puisqu'ils sont
+déclarés dans son manifeste. Mesure : 500 plugins installés sont découverts en 8 ms
+([`perf.md`](perf.md)).
 
 ## Permissions
 
