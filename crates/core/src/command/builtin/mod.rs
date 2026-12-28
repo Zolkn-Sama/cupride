@@ -2,6 +2,7 @@
 
 mod completion;
 mod config;
+mod debug;
 mod diagnostics;
 mod edit;
 mod explorer;
@@ -55,6 +56,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     task::register(registry)?;
     plugin::register(registry)?;
     pkg::register(registry)?;
+    debug::register(registry)?;
     tab::register(registry)?;
     layout::register(registry)?;
     explorer::register(registry)?;

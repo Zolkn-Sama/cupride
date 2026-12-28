@@ -25,6 +25,7 @@ pub mod clipboard;
 pub mod command;
 pub mod completion;
 pub mod config;
+pub mod debug;
 pub mod diagnostics;
 pub mod disk;
 mod document;

@@ -955,6 +955,7 @@ name = "cupride-core"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "cupride-dap",
  "cupride-layout",
  "cupride-lsp",
  "cupride-syntax",
@@ -974,6 +975,15 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+ "tracing",
+]
+
+[[package]]
+name = "cupride-dap"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "tracing",
 ]
 

@@ -751,15 +751,16 @@ layout save "revue de code"
 layout load écriture
 ```
 
-## `pkg` — paquets
+## `debug` — débogage
 
-| Commande | Description | Issue |
-|---|---|---|
-| `pkg install <paquet>` | Installe un paquet et ses dépendances | PKG |
-| `pkg remove <paquet>` | Désinstalle un paquet | PKG |
-| `pkg update [paquet]` | Met à jour un paquet, ou tous | PKG |
-| `pkg search <texte>` | Cherche dans le registre | PKG |
-| `pkg list` | Liste les paquets installés | PKG |
-| `pkg info <paquet>` | Affiche le détail d'un paquet | PKG |
-| `pkg rollback <paquet>` | Revient à la version précédente | PKG |
-| `pkg publish` | Vérifie, empaquette et signe un paquet pour le registre | PKG |
+Le débogage passe par un adaptateur DAP (Debug Adapter Protocol), qui sait déboguer un langage :
+`lldb-dap` (C, C++, Rust), `debugpy` (Python), `dlv` (Go), `netcoredbg` (C#)… Les configurations
+du projet sont dans `.cupride/debug.toml` ; voir [le débogage](debug.md).
+
+| Commande | Description |
+|---|---|
+| `debug start [nom]` | Lance la configuration `nom` du projet (la première sans nom). |
+| `debug attach <pid> [--adapter <programme>]` | Se rattache au processus `pid`, avec l'adaptateur du langage du fichier actif ou celui indiqué. |
+| `debug stop` | Termine la session : le programme lancé est arrêté ; celui auquel on s'est rattaché continue. |
+| `debug list` | Configurations du projet. |
+| `debug init` | Crée `.cupride/debug.toml` (modèle commenté) s'il n'existe pas, et l'ouvre. |

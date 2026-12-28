@@ -255,6 +255,13 @@ impl App {
             .set_waker(cupride_core::lsp::Waker::new(move || {
                 let _ = lsp_waker.send_event(AppEvent::Lsp);
             }));
+        // Les messages de l'adaptateur de débogage réveillent la boucle.
+        let debug_waker = proxy.clone();
+        editor
+            .debugger_mut()
+            .set_waker(cupride_core::debug::Waker::new(move || {
+                let _ = debug_waker.send_event(AppEvent::Debug);
+            }));
         // Les opérations sur les paquets, faites dans un thread, réveillent la boucle.
         let packages_proxy = proxy.clone();
         // Les terminaux intégrés réveillent la boucle quand leur processus écrit.
@@ -1815,6 +1822,12 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Remote => self.remote_requests(event_loop),
             AppEvent::SearchDone => self.search_done(),
             AppEvent::ProjectResults => self.project_results(),
+            AppEvent::Debug => {
+                if self.editor.poll_debug() {
+                    self.after_any_command(Instant::now());
+                    self.redraw_all();
+                }
+            }
             AppEvent::Lsp => {
                 if self.editor.poll_lsp() {
                     self.after_any_command(Instant::now());
