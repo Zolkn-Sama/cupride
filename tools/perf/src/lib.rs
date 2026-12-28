@@ -218,6 +218,8 @@ pub struct Thresholds {
     pub core_memory_mb: f64,
     /// CPU du noyau au repos, en %.
     pub core_idle_cpu_percent: f64,
+    /// Frappe, médiane, en ms.
+    pub typing_p50_ms: f64,
     /// Frappe, 99e centile, en ms.
     pub typing_p99_ms: f64,
     /// Démarrage de l'application, en ms.
@@ -254,6 +256,11 @@ impl Thresholds {
                 "CPU du noyau au repos (%)",
                 core.idle_cpu_percent,
                 self.core_idle_cpu_percent,
+            ),
+            (
+                "frappe, médiane (ms)",
+                core.typing_p50_ms,
+                self.typing_p50_ms,
             ),
             (
                 "frappe, 99e centile (ms)",

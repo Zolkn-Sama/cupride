@@ -6,7 +6,10 @@ tolerance = 2.0
 core_startup_ms = 100.0
 core_memory_mb = 50.0
 core_idle_cpu_percent = 1.0
-typing_p99_ms = 4.0
+# Frappe : la médiane suit l'objectif ; le 99e centile, sensible à la moindre préemption sur
+# une machine partagée, doit seulement rester sous une image à 60 Hz.
+typing_p50_ms = 1.0
+typing_p99_ms = 16.7
 
 # Application : de son lancement à la première image, puis au repos.
 app_startup_ms = 100.0
