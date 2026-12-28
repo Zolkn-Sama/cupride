@@ -119,6 +119,19 @@ pub fn parse_request(text: &str) -> Result<(String, VersionReq), ManagerError> {
     Ok((name.to_owned(), requirement))
 }
 
+/// Paquet installé dont la version a été retirée du registre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Withdrawn {
+    /// Paquet.
+    pub name: String,
+    /// Version installée, retirée.
+    pub version: Version,
+    /// Raison du retrait.
+    pub reason: String,
+    /// Version de remplacement.
+    pub replacement: Option<Version>,
+}
+
 /// Gestionnaire de paquets.
 #[derive(Debug, Clone)]
 pub struct Manager {
@@ -374,6 +387,28 @@ impl Manager {
                     .map(|r| r.version.clone())
                     .filter(|v| *v > package.manifest.version);
                 (package, newer)
+            })
+            .collect()
+    }
+
+    /// Paquets installés dont la version active a été retirée du registre `index`, avec la
+    /// raison et la version de remplacement (la plus récente non retirée).
+    pub fn withdrawn(&self, index: &Index) -> Vec<Withdrawn> {
+        self.store
+            .installed()
+            .into_iter()
+            .filter_map(|package| {
+                let entry = index.package(&package.manifest.name)?;
+                let release = entry.get(&package.manifest.version)?;
+                release.yanked.then(|| Withdrawn {
+                    name: package.manifest.name.clone(),
+                    version: package.manifest.version.clone(),
+                    reason: release
+                        .yank_reason
+                        .clone()
+                        .unwrap_or_else(|| "sans raison donnée".to_owned()),
+                    replacement: entry.latest().map(|r| r.version.clone()),
+                })
             })
             .collect()
     }

@@ -47,6 +47,8 @@ pub(crate) struct Packages {
     loaded: BTreeMap<String, (Kind, Version)>,
     /// Raccourcis des jeux de raccourcis installés.
     pub(super) keymaps: Vec<(String, String)>,
+    /// Versions retirées du registre déjà signalées.
+    warned: BTreeSet<(String, Version)>,
 }
 
 impl std::fmt::Debug for Packages {
@@ -67,6 +69,7 @@ impl Packages {
             busy: false,
             loaded: BTreeMap::new(),
             keymaps: Vec::new(),
+            warned: BTreeSet::new(),
         }
     }
 }
@@ -333,6 +336,7 @@ fn run(manager: &Manager, action: PackageAction) -> Outcome {
         }
         PackageAction::List => {
             let index = manager.cached_index().unwrap_or_default();
+            let withdrawn = manager.withdrawn(&index);
             let lines: Vec<String> = manager
                 .list(&index)
                 .iter()
@@ -342,7 +346,12 @@ fn run(manager: &Manager, action: PackageAction) -> Outcome {
                         .as_ref()
                         .map(|v| format!(" (mise à jour : {v})"))
                         .unwrap_or_default();
-                    format!("{} {} [{}]{newer}", m.name, m.version, m.kind)
+                    let yanked = withdrawn
+                        .iter()
+                        .find(|w| w.name == m.name)
+                        .map(|w| format!(" — RETIRÉ DU REGISTRE : {}", w.reason))
+                        .unwrap_or_default();
+                    format!("{} {} [{}]{newer}{yanked}", m.name, m.version, m.kind)
                 })
                 .collect();
             out.info(if lines.is_empty() {
@@ -350,6 +359,13 @@ fn run(manager: &Manager, action: PackageAction) -> Outcome {
             } else {
                 lines.join("\n")
             });
+        }
+        PackageAction::Refresh { suggest: project } => {
+            // Hors ligne ou registre injoignable : l'index en cache suffit.
+            let _ = manager.update_index();
+            if let Some(project) = project {
+                suggest(manager, &project, true, &mut out);
+            }
         }
         PackageAction::Suggest { project, automatic } => {
             suggest(manager, &project, automatic, &mut out);
@@ -472,18 +488,15 @@ impl App {
         }
     }
 
-    /// Suggestion des paquets de langage du projet ouvert, au lancement (`[packages]
-    /// suggestions`).
-    pub(super) fn suggest_packages(&mut self) {
-        if !self.editor.config().packages.suggestions {
-            return;
-        }
-        if let Some(project) = self.editor.project().map(ToOwned::to_owned) {
-            self.package_action(PackageAction::Suggest {
-                project,
-                automatic: true,
-            });
-        }
+    /// Au lancement : index relu (versions retirées signalées), puis suggestion des paquets
+    /// de langage du projet ouvert (`[packages] suggestions`).
+    pub(super) fn refresh_packages(&mut self) {
+        let suggest = self
+            .editor
+            .project()
+            .filter(|_| self.editor.config().packages.suggestions)
+            .map(ToOwned::to_owned);
+        self.package_action(PackageAction::Refresh { suggest });
     }
 
     /// Catalogue du registre (index en cache) et versions installées, pour les bibliothèques
@@ -529,6 +542,31 @@ impl App {
             })
             .collect();
         self.plugins.host.set_packages(catalog);
+        // Versions installées retirées du registre (compromises ou cassées) : signalées une
+        // fois.
+        for withdrawn in manager.withdrawn(&index) {
+            if !self
+                .packages
+                .warned
+                .insert((withdrawn.name.clone(), withdrawn.version.clone()))
+            {
+                continue;
+            }
+            let action = match &withdrawn.replacement {
+                Some(version) => format!(
+                    "pkg update {} (vers {version}) ou pkg remove {}",
+                    withdrawn.name, withdrawn.name
+                ),
+                None => format!("pkg remove {}", withdrawn.name),
+            };
+            self.editor.notify(
+                Level::Warning,
+                format!(
+                    "{} {} a été retiré du registre : {}. À faire : {action}",
+                    withdrawn.name, withdrawn.version, withdrawn.reason
+                ),
+            );
+        }
     }
 
     /// Résultats des opérations sur les paquets.

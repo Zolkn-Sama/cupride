@@ -1862,7 +1862,7 @@ impl ApplicationHandler<AppEvent> for App {
         // Manifestes seulement : les plugins sont chargés à leur premier déclencheur.
         self.start_plugins();
         self.load_installed_packages(&[]);
-        self.suggest_packages();
+        self.refresh_packages();
         self.after_any_command(Instant::now());
     }
 

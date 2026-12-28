@@ -27,6 +27,10 @@ use cupride_pkg::{
 };
 use serde::Deserialize;
 
+mod moderation;
+
+pub use moderation::{Review, check, yank};
+
 /// Fichier des sources en amont, dans un dossier source.
 pub const SOURCE_FILE: &str = "source.toml";
 
