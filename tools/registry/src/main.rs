@@ -17,6 +17,7 @@ use cupride_pkg::AuthorKey;
 use cupride_registry::{Build, build, new_key};
 
 const USAGE: &str = "cupride-registry key
+cupride-registry snapshot <index>
 cupride-registry build --key-file <fichier> [--key-id <id>] [--name <nom>] [--archives <adresse>] [--date AAAA-MM-JJ] --out <dossier> <sources…>";
 
 fn main() -> anyhow::Result<()> {
@@ -26,6 +27,12 @@ fn main() -> anyhow::Result<()> {
             let (key, secret) = new_key()?;
             println!("{secret}");
             eprintln!("clé publique : {}", key.public_hex());
+            Ok(())
+        }
+        Some("snapshot") => {
+            let index = PathBuf::from(args.next().context(USAGE)?);
+            let count = cupride_registry::snapshot(&index)?;
+            println!("snapshot.toml : {count} paquet(s)");
             Ok(())
         }
         Some("build") => {

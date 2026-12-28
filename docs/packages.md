@@ -230,3 +230,34 @@ une catégorie ou une recherche donnent la liste des paquets, Entrée ou un doub
 met à jour ou se désinstalle de la même façon. ← ou Retour arrière revient à la vue précédente.
 Elle lit l'index en cache par l'interface `packages` de l'API des plugins, et installe par la
 commande `pkg install`.
+
+## Publier un paquet
+
+1. **Écrire `package.toml`** à la racine du paquet (voir plus haut), avec une version nouvelle à
+   chaque publication. Pour un plugin, le composant (`plugin.wasm`, produit par
+   `cupride-plugin-pack`) est dans le dossier.
+2. **Préparer** : dans CuprIDE, le dossier ouvert en projet,
+
+   ```
+   pkg publish --key-id ada --archives https://github.com/ada/nuit/releases/download/v1.0.0
+   ```
+
+   ou un autre dossier : `pkg publish ~/src/nuit …`. Le paquet est vérifié (manifeste ;
+   plugin chargé et activé ; langage : grammaire chargée et requêtes préparées), empaqueté et
+   signé par la clé `ada` (créée au premier usage dans `keys/ada.key` du dossier des données,
+   à garder secrète). Le résultat, dans `publications/<nom>/` du même dossier :
+   - `<nom>-<version>.tar.gz`, l'archive ;
+   - `packages/<nom>.toml`, l'entrée d'index : les versions déjà publiées (lues dans l'index en
+     cache) et la nouvelle.
+
+   Une version déjà publiée est refusée. Sans `--archives`, l'adresse de l'archive est son seul
+   nom, relatif à l'index.
+3. **Déposer l'archive** à l'adresse donnée (release GitHub, serveur de fichiers…).
+4. **Proposer l'entrée** par une pull request sur le dépôt de l'index : `packages/<nom>.toml`
+   remplacé par l'entrée préparée ; pour une première publication, la clé publique (affichée
+   par `pkg publish`) ajoutée à `keys.toml`.
+5. **Revue et fusion** par les mainteneurs (voir *Modération*), qui recalculent les empreintes :
+   `cargo run -p cupride-registry -- snapshot <index>`. Le paquet est installable au prochain
+   `pkg update`.
+
+Sans l'IDE, `cupride-registry build` fait la même préparation pour une série de paquets.

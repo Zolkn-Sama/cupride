@@ -95,6 +95,45 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
             Ok(CommandOutput::None)
         },
     ))?;
+    registry.register(
+        CommandDef::new(
+            "pkg",
+            "publish",
+            "Prépare la publication d'un paquet : vérification, empaquetage, signature, entrée d'index",
+            |editor, args| {
+                let dir = args
+                    .get_one::<std::path::PathBuf>("dossier")
+                    .cloned()
+                    .or_else(|| editor.project().map(ToOwned::to_owned));
+                editor.request_ui(UiRequest::Package(PackageAction::Publish {
+                    dir,
+                    key_id: args
+                        .get_one::<String>("cle")
+                        .cloned()
+                        .unwrap_or_else(|| "auteur".to_owned()),
+                    archives: args.get_one::<String>("archives").cloned(),
+                }));
+                Ok(CommandOutput::message("préparation de la publication…"))
+            },
+        )
+        .arg(
+            Arg::new("dossier")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Dossier du paquet (package.toml) ; par défaut, le projet ouvert"),
+        )
+        .arg(
+            Arg::new("cle")
+                .long("key-id")
+                .value_name("identifiant")
+                .help("Identifiant de la clé de l'auteur dans keys.toml (par défaut : auteur)"),
+        )
+        .arg(
+            Arg::new("archives")
+                .long("archives")
+                .value_name("adresse")
+                .help("Adresse où les archives seront déposées (releases GitHub…)"),
+        ),
+    )?;
     let single: [(&str, &str, MakeAction); 3] = [
         (
             "remove",
@@ -137,6 +176,8 @@ mod tests {
         e.execute("pkg update").unwrap();
         e.execute("pkg search langage jvm").unwrap();
         e.execute("pkg rollback java").unwrap();
+        e.execute("pkg publish /src/nuit --key-id ada --archives https://exemple.org/a")
+            .unwrap();
         assert!(e.execute("pkg install").is_err(), "un nom au moins");
         assert_eq!(
             e.take_ui_requests(),
@@ -151,6 +192,11 @@ mod tests {
                 }),
                 UiRequest::Package(PackageAction::Search("langage jvm".to_owned())),
                 UiRequest::Package(PackageAction::Rollback("java".to_owned())),
+                UiRequest::Package(PackageAction::Publish {
+                    dir: Some("/src/nuit".into()),
+                    key_id: "ada".to_owned(),
+                    archives: Some("https://exemple.org/a".to_owned()),
+                }),
             ]
         );
     }
