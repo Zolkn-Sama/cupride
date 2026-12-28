@@ -27,7 +27,7 @@ jvm-commun = "^1.2"
 | `package.version` | oui | Version semver (`1.2.3`, `0.4.0-beta.1`). |
 | `package.kind` | oui | Type du paquet : sa section (`[plugin]`, `[language]`, `[theme]`, `[keymap]`) est alors obligatoire, et seulement elle. |
 | `package.description` | oui | Une phrase, affichée dans la bibliothèque et par `pkg info`. |
-| `package.license` | oui | Licence du paquet. |
+| `package.license` | oui | Licence du paquet : expression SPDX (`MIT`, `Apache-2.0`, `MIT OR Apache-2.0`, `GPL-3.0-or-later`, `LicenseRef-…`). Refusée si absente ou mal formée, à la lecture du manifeste comme à la revue de l'index. |
 | `package.authors`, `category`, `keywords` | non | Recherche et bibliothèque. |
 | `package.api` | plugins | Version de l'API des plugins pour laquelle le plugin est construit ([règles](plugins.md#version-et-compatibilité)). |
 | `dependencies` | non | Autres paquets nécessaires, avec les versions acceptées (`^1.2`, `>=0.3, <0.5`, `=1.0.4`). |
@@ -289,6 +289,7 @@ La vérification automatique, `cupride-registry check <index> --base <index fusi
 - un `snapshot.toml` dont les empreintes ne correspondent pas aux entrées, ou une entrée
   invalide ;
 - une version signée par une clé absente de `keys.toml`, ou dont la signature est fausse ;
+- une version sans licence, ou dont la licence n'est pas une expression SPDX ;
 - une version publiée deux fois, **modifiée** ou **supprimée** par rapport à l'index fusionné :
   une version publiée est immuable, seul son retrait est permis ;
 - avec `--archives`, une version ajoutée dont l'archive est introuvable, ou dont l'empreinte ou

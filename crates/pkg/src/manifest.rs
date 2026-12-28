@@ -262,6 +262,15 @@ impl PackageManifest {
                 "obligatoire (identifiant SPDX, par exemple MIT)",
             ));
         }
+        if !valid_license(&p.license) {
+            return Err(error(
+                "package.license",
+                format!(
+                    "« {} » n'est pas une expression SPDX (MIT, Apache-2.0, MIT OR Apache-2.0…)",
+                    p.license
+                ),
+            ));
+        }
         let api = match (&p.api, p.kind) {
             (Some(api), _) => Some(Version::parse(api).map_err(|e| {
                 error(
@@ -460,9 +469,81 @@ impl PackageManifest {
     }
 }
 
+/// `license` est-elle une expression de licence SPDX bien formée : identifiants (`MIT`,
+/// `Apache-2.0`, `GPL-3.0-or-later`, `LicenseRef-…`), `+`, opérateurs `AND`, `OR`, `WITH` et
+/// parenthèses ? La liste des identifiants n'est pas vérifiée : la revue du registre le fait.
+pub fn valid_license(license: &str) -> bool {
+    let spaced = license.replace('(', " ( ").replace(')', " ) ");
+    let tokens: Vec<&str> = spaced.split_whitespace().collect();
+    let identifier = |t: &str| {
+        let t = t.strip_suffix('+').unwrap_or(t);
+        !t.is_empty()
+            && !matches!(t, "AND" | "OR" | "WITH")
+            && t.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+    };
+    // expression := terme (("AND" | "OR") terme)* ; terme := "(" expression ")" | id ["WITH" id]
+    fn expression(tokens: &[&str], at: &mut usize, identifier: &dyn Fn(&str) -> bool) -> bool {
+        loop {
+            match tokens.get(*at) {
+                Some(&"(") => {
+                    *at += 1;
+                    if !expression(tokens, at, identifier) || tokens.get(*at) != Some(&")") {
+                        return false;
+                    }
+                    *at += 1;
+                }
+                Some(t) if identifier(t) => {
+                    *at += 1;
+                    if tokens.get(*at) == Some(&"WITH") {
+                        *at += 1;
+                        match tokens.get(*at) {
+                            Some(t) if identifier(t) => *at += 1,
+                            _ => return false,
+                        }
+                    }
+                }
+                _ => return false,
+            }
+            match tokens.get(*at) {
+                Some(&"AND" | &"OR") => *at += 1,
+                _ => return true,
+            }
+        }
+    }
+    let mut at = 0;
+    !tokens.is_empty() && expression(&tokens, &mut at, &identifier) && at == tokens.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn licences_spdx() {
+        for ok in [
+            "MIT",
+            "MIT OR Apache-2.0",
+            "(MIT OR Apache-2.0) AND BSD-3-Clause",
+            "GPL-2.0+",
+            "Apache-2.0 WITH LLVM-exception",
+            "LicenseRef-Proprietaire",
+        ] {
+            assert!(valid_license(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "MIT OR",
+            "(MIT",
+            "MIT Apache-2.0",
+            "Licence libre",
+            "OR MIT",
+            "MIT WITH",
+            "MIT)",
+        ] {
+            assert!(!valid_license(bad), "{bad}");
+        }
+    }
 
     const PLUGIN: &str = r#"
 [package]

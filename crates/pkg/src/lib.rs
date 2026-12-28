@@ -22,7 +22,7 @@ pub use install::{
 pub use manager::{Info, Manager, ManagerError, Plan, Planned, Withdrawn, parse_request};
 pub use manifest::{
     FileSection, Kind, LanguageSection, MANIFEST_FILE, ManifestError, PackageManifest,
-    ServerSection, valid_name,
+    ServerSection, valid_license, valid_name,
 };
 pub use registry::{
     CONFIG_FILE, Entry, Fetch, Index, KEYS_FILE, LocalIndex, PACKAGES_DIR, RegistryConfig,

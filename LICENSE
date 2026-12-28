@@ -1,0 +1,14 @@
+CuprIDE est distribué sous double licence, au choix de chacun :
+
+  - Apache License, Version 2.0 : voir LICENSE-APACHE
+    (https://www.apache.org/licenses/LICENSE-2.0)
+  - MIT : voir LICENSE-MIT (https://opensource.org/licenses/MIT)
+
+Identifiant SPDX : MIT OR Apache-2.0
+
+Sauf mention contraire explicite, toute contribution soumise pour inclusion dans CuprIDE, au
+sens de la licence Apache-2.0, est placée sous cette même double licence, sans conditions
+supplémentaires.
+
+Les fichiers repris d'autres projets gardent leur licence, indiquée à côté d'eux (par exemple
+les NOTICE.md des paquets de langage dans registry/languages/).
