@@ -17,6 +17,7 @@ tracing.workspace = true
 wasmtime.workspace = true
 
 [dev-dependencies]
+cupride-plugin-pack.workspace = true
 wat.workspace = true
 wit-component.workspace = true
 wit-parser.workspace = true

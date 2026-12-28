@@ -10,6 +10,79 @@ La description complète, avec la documentation de chaque type et de chaque fonc
 fichier [`crates/plugin-api/wit/cupride.wit`](../crates/plugin-api/wit/cupride.wit). Les outils
 des auteurs de plugins (`wit-bindgen`, `cargo component`) en génèrent les liaisons.
 
+## Créer un plugin en Rust, pas à pas
+
+Le SDK [`cupride-plugin-sdk`](../crates/plugin-sdk) masque le WIT : on réalise le trait `Plugin`
+et on appelle des fonctions simples (`notify`, `active_document`, `set_panel`…). Le plugin
+d'exemple complet est [`examples/plugins/bonjour`](../examples/plugins/bonjour).
+
+1. **Créer le projet** : `cargo new --lib mon-plugin`, puis dans son `Cargo.toml` :
+
+   ```toml
+   [lib]
+   crate-type = ["cdylib"]
+
+   [dependencies]
+   cupride-plugin-sdk = { git = "https://github.com/Zolkn-Sama/cupride" }
+   ```
+
+2. **Écrire le plugin** (`src/lib.rs`) :
+
+   ```rust
+   use cupride_plugin_sdk::{Plugin, notify};
+
+   struct MonPlugin;
+
+   impl Plugin for MonPlugin {
+       fn command(name: &str, arguments: Vec<String>) -> Result<Option<String>, String> {
+           match name {
+               "saluer" => {
+                   notify(&format!("Bonjour, {} !", arguments.join(" ")));
+                   Ok(None)
+               }
+               _ => Err(format!("commande inconnue : {name}")),
+           }
+       }
+   }
+
+   cupride_plugin_sdk::plugin!(MonPlugin);
+   ```
+
+3. **Décrire le plugin** dans `plugin.toml`, à la racine du projet :
+
+   ```toml
+   name = "mon-plugin"
+   version = "0.1.0"
+   api = "0.1.0"
+
+   [[command]]
+   name = "saluer"
+   description = "Dit bonjour"
+   arguments = [{ name = "qui", help = "Qui saluer" }]
+   ```
+
+4. **Compiler et empaqueter** :
+
+   ```sh
+   rustup target add wasm32-unknown-unknown
+   cargo build --release --target wasm32-unknown-unknown
+   cargo run -p cupride-plugin-pack -- \
+       target/wasm32-unknown-unknown/release/mon_plugin.wasm -o plugin.wasm
+   ```
+
+5. **Charger le plugin en développement** : ajouter le dossier qui contient le projet à la
+   configuration, puis `config reload` (ou relancer) :
+
+   ```toml
+   [plugins]
+   paths = ["/chemin/vers/mes-plugins"]
+   ```
+
+   `mon-plugin saluer Ada` fonctionne alors depuis la palette. **Rechargement à chaud** : à chaque
+   nouveau `plugin.wasm` ou `plugin.toml`, le plugin est rechargé (commandes et raccourcis
+   compris), sans relancer l'IDE. `plugin permissions mon-plugin` et `plugin grant mon-plugin`
+   accordent ses permissions.
+
 ## Manifeste
 
 Chaque plugin est un dossier avec un manifeste `plugin.toml` et son composant :
