@@ -524,6 +524,12 @@ erreur aussi (erreur), comme les avertissements de configuration et de fermeture
 | `keys list [filtre]` | Affiche les raccourcis actifs, triés par commande ; `*` marque ceux de la configuration. Avec un filtre, seulement ceux dont la commande ou les touches le contiennent. |
 | `keys describe <touches>` | Indique la commande exécutée par une combinaison (`mod+s`) ou une séquence (`"ctrl+k ctrl+w"`). |
 
+## `update` — nouvelles versions
+
+| Commande | Description |
+|---|---|
+| `update check` | Vérifie tout de suite si une nouvelle version de CuprIDE est publiée, et dit comment mettre à jour (voir [`[updates]`](configuration.md#updates)). |
+
 ## `profile` — profils
 
 Voir [Profils](configuration.md#profils).

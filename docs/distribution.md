@@ -49,6 +49,13 @@ L'installateur Windows installe par utilisateur (`%LOCALAPPDATA%\Programs\CuprID
 administrateur ; il propose l'installation pour tous les utilisateurs, qui modifie alors le PATH
 du système.
 
+### Mises à jour
+
+CuprIDE vérifie une fois par jour si une nouvelle version est publiée (désactivable :
+`[updates] check = false`, sans aucune télémétrie) et indique la commande du gestionnaire de
+paquets qui l'a installé ; il ne se met jamais à jour lui-même, pour ne pas contourner ce
+gestionnaire. Voir [la configuration](configuration.md#updates).
+
 ## Choix du format universel Linux : AppImage
 
 CuprIDE est livré en **AppImage** plutôt qu'en Flatpak :

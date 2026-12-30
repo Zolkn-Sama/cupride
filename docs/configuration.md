@@ -429,6 +429,29 @@ Voir [l'API des plugins](plugins.md).
 | `suggestions` | booléen | `true` | À l'ouverture d'un projet, suggérer les paquets de langage de ses fichiers que l'IDE ne prend pas encore en charge. Rien n'est installé sans vous. |
 | `disabled` | liste de noms | `[]` | Paquets installés mais désactivés : ils ne sont pas chargés (un plugin est arrêté aussitôt, un jeu de raccourcis retiré). Sert surtout dans un [profil](#profils). |
 
+## `[updates]`
+
+| Option | Valeurs | Défaut | Rôle |
+|---|---|---|---|
+| `check` | booléen | `true` | Au lancement, au plus une fois par jour, vérifier si une nouvelle version de CuprIDE est publiée. |
+
+La vérification est une seule requête HTTPS vers l'API publique des releases GitHub
+(`api.github.com/repos/Zolkn-Sama/cupride/releases/latest`), faite en arrière-plan. **Aucune
+télémétrie** : ni identifiant, ni statistique d'utilisation, ni information sur la machine ; l'en-tête
+`User-Agent` dit seulement `CuprIDE/<version>`. Rien n'est téléchargé ni installé : si une version
+plus récente existe, une notification dit comment mettre à jour, d'après la façon dont CuprIDE a
+été installé :
+
+| Installation | Mise à jour proposée |
+|---|---|
+| Homebrew | `brew upgrade --cask cupride` |
+| Paquet du système (`/usr/bin`, AUR) | le gestionnaire de paquets (`paru -Syu cupride-bin`) |
+| Installateur Windows, winget | `winget upgrade Zolkn-Sama.CuprIDE` |
+| AppImage, image disque, archive | télécharger la nouvelle version depuis les releases |
+
+Hors ligne, la vérification échoue sans rien signaler. `update check` vérifie tout de suite, même
+avec `check = false`, et dit toujours le résultat.
+
 ## Profils
 
 Un **profil** regroupe une configuration, des paquets actifs et des layouts nommés, pour passer
