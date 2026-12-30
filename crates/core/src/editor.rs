@@ -65,6 +65,8 @@ pub struct Editor {
     keymap: Keymap,
     /// Raccourcis par défaut des plugins, entre ceux de l'IDE et ceux de l'utilisateur.
     pub(crate) plugin_bindings: Vec<(String, String)>,
+    /// Raccourcis du script d'initialisation (`cupride.bind`), après ceux des plugins.
+    pub(crate) script_bindings: Vec<(String, String)>,
     /// Groupes de commandes qui appartiennent à des plugins.
     pub(crate) plugin_groups: std::collections::BTreeSet<String>,
     /// Éléments de la barre d'état des plugins (`<plugin>.<id>` → texte).
@@ -210,6 +212,7 @@ impl Editor {
             commands: CommandRegistry::new(),
             keymap: Keymap::new(),
             plugin_bindings: Vec::new(),
+            script_bindings: Vec::new(),
             plugin_groups: std::collections::BTreeSet::new(),
             plugin_status: BTreeMap::new(),
             config: Config::default(),
@@ -978,7 +981,11 @@ impl Editor {
             .iter()
             .filter(|(_, command)| !command.trim().is_empty())
             .map(|(keys, command)| (keys.clone(), command.clone()));
-        let plugins = self.plugin_bindings.clone().into_iter();
+        let plugins = self
+            .plugin_bindings
+            .clone()
+            .into_iter()
+            .chain(self.script_bindings.clone());
         let (mut keymap, issues) =
             Keymap::from_entries(defaults.chain(plugins).chain(user), platform);
         // Les doublons sont voulus : un raccourci de l'utilisateur remplace celui par défaut.

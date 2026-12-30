@@ -17,6 +17,7 @@ members = [
     "crates/plugin-sdk",
     "crates/pkg",
     "crates/git",
+    "crates/script",
     "examples/plugins/bonjour",
     "plugins/fichiers",
     "plugins/bibliotheque",
@@ -54,6 +55,7 @@ cupride-plugin-sdk = { path = "crates/plugin-sdk" }
 cupride-plugin-pack = { path = "tools/plugin-pack" }
 cupride-pkg = { path = "crates/pkg" }
 cupride-git = { path = "crates/git" }
+cupride-script = { path = "crates/script" }
 cupride-registry = { path = "tools/registry" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
@@ -139,6 +141,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 # Git en Rust pur : statut, contenu à HEAD (sans lancer le programme `git`)
 gix = { version = "0.91.0", default-features = false, features = ["status", "parallel", "sha1"] }
+
+# Script d'initialisation : Lua 5.4 compilé avec l'IDE (aucune bibliothèque du système)
+mlua = { version = "0.12.3", features = ["lua54", "vendored"] }
 
 # Journalisation
 tracing = "0.1.41"
