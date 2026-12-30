@@ -672,6 +672,52 @@ impl App {
         self.editor.notify(level, message);
     }
 
+    /// Dossier des thèmes de l'utilisateur, à côté de la configuration.
+    fn themes_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.editor.config_path()?.parent()?.join("themes"))
+    }
+
+    /// Des thèmes de l'utilisateur ont changé : relus ; celui en cours est réappliqué aussitôt.
+    fn theme_files_changed(&mut self, changed: &[std::path::PathBuf]) {
+        let Some(dir) = self.themes_dir() else {
+            return;
+        };
+        let files: Vec<&std::path::PathBuf> = changed
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+            .filter(|p| p.parent().is_some_and(|parent| same_file(parent, &dir)))
+            .filter(|p| p.is_file())
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        let mut current = false;
+        for path in files {
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let id = id.to_lowercase();
+            let before = self.themes.get(&id).cloned();
+            let problems = self.themes.load_file(path, &id);
+            // Fichier invalide : l'ancienne version du thème reste.
+            let failed = self.themes.get(&id) == before.as_ref() && !problems.is_empty();
+            for problem in problems {
+                tracing::warn!("{problem}");
+                let level = if failed { Level::Error } else { Level::Warning };
+                self.editor.notify(level, problem);
+            }
+            current |= id == self.theme_id && !failed;
+        }
+        self.editor
+            .set_themes(self.themes.ids().map(ToOwned::to_owned).collect());
+        if current {
+            self.apply_theme();
+            let message = format!("thème « {} » rechargé", self.theme_id);
+            tracing::info!("{message}");
+            self.editor.notify(Level::Info, message);
+        }
+    }
+
     /// Applique les réglages d'affichage de la configuration (après `config reload`).
     fn sync_config(&mut self) {
         let status = &self.editor.config().status_bar;
@@ -1906,6 +1952,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
                 self.plugin_files_changed(&changed);
                 self.config_files_changed(&changed);
+                self.theme_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 self.after_any_command(Instant::now());
@@ -2087,6 +2134,10 @@ impl ApplicationHandler<AppEvent> for App {
             if dir.is_dir() {
                 watched.insert(dir.to_path_buf());
             }
+        }
+        // Thèmes de l'utilisateur : rechargés à chaud.
+        if let Some(dir) = self.themes_dir().filter(|d| d.is_dir()) {
+            watched.insert(dir);
         }
         // Plugins en développement ([plugins] paths) : rechargés à chaud.
         watched.extend(self.plugin_watched_dirs());
