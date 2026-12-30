@@ -32,7 +32,9 @@ cargo deny check
 - **Tests qui demandent un outil externe** (adaptateur de débogage, réseau) : marqués
   `#[ignore = "raison"]`, lancés avec `cargo test -p <crate> -- --ignored`.
 - **Performances** : `cupride-perf` (voir [`docs/perf.md`](docs/perf.md#suivi-continu)) et les
-  benchmarks `cargo bench -p <crate>`.
+  benchmarks `cargo bench -p <crate>`. Pour analyser un problème : profil `profiling`, flamegraph,
+  Tracy (feature `tracy` de `cupride-app`) et heaptrack, voir
+  [`docs/perf.md`](docs/perf.md#profilage).
 
 ## Organisation du code
 
