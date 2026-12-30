@@ -4,7 +4,7 @@
 #   packaging/linux/appimage.sh <binaire cupride> <version> <cible> <dossier de sortie>
 #
 # Produit <sortie>/cupride-<version>-<cible>.AppImage avec appimagetool (téléchargé s'il n'est
-# pas dans le PATH).
+# pas dans le PATH). L'icône PNG est rendue depuis le SVG par rsvg-convert (librsvg2-bin).
 set -euo pipefail
 
 if [[ $# -ne 4 ]]; then
@@ -24,8 +24,13 @@ appdir="$work/CuprIDE.AppDir"
 install -Dm755 "$binary" "$appdir/usr/bin/cupride"
 install -Dm644 "$here/cupride.desktop" "$appdir/usr/share/applications/cupride.desktop"
 install -Dm644 "$here/../cupride.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/cupride.svg"
+# Icône de l'AppImage (.DirIcon) : un PNG, le format attendu par appimagetool et les bureaux.
+mkdir -p "$appdir/usr/share/icons/hicolor/256x256/apps"
+rsvg-convert -w 256 -h 256 -o "$appdir/usr/share/icons/hicolor/256x256/apps/cupride.png" \
+  "$here/../cupride.svg"
 cp "$here/cupride.desktop" "$appdir/cupride.desktop"
-cp "$here/../cupride.svg" "$appdir/cupride.svg"
+cp "$appdir/usr/share/icons/hicolor/256x256/apps/cupride.png" "$appdir/cupride.png"
+ln -s cupride.png "$appdir/.DirIcon"
 ln -s usr/bin/cupride "$appdir/AppRun"
 
 tool=$(command -v appimagetool || true)
