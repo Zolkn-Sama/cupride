@@ -51,6 +51,8 @@ pub(crate) struct Packages {
     warned: BTreeSet<(String, Version)>,
     /// Les paquets installés au démarrage sont déjà branchés : les suivants sont annoncés.
     started: bool,
+    /// Paquets désactivés lors du dernier branchement.
+    pub(super) disabled: Vec<String>,
 }
 
 impl std::fmt::Debug for Packages {
@@ -73,6 +75,7 @@ impl Packages {
             keymaps: Vec::new(),
             warned: BTreeSet::new(),
             started: false,
+            disabled: Vec::new(),
         }
     }
 }
@@ -598,7 +601,15 @@ impl App {
         let Some(manager) = self.package_manager() else {
             return;
         };
-        let installed = manager.store().installed();
+        // Paquets désactivés ([packages] disabled, par exemple dans un profil) : débranchés.
+        let disabled = self.editor.config().packages.disabled.clone();
+        let installed: Vec<_> = manager
+            .store()
+            .installed()
+            .into_iter()
+            .filter(|i| !disabled.contains(&i.manifest.name))
+            .collect();
+        self.packages.disabled = disabled;
         let now: BTreeMap<String, (Kind, Version, PathBuf)> = installed
             .iter()
             .map(|i| {

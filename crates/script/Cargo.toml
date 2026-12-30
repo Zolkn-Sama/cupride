@@ -1,0 +1,20 @@
+[package]
+name = "cupride-script"
+description = "Script d'initialisation de CuprIDE, en Lua (mlua) : commandes, raccourcis, événements"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+cupride-core.workspace = true
+mlua.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

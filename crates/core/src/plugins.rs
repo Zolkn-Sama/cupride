@@ -162,6 +162,17 @@ impl Editor {
         self.plugin_groups.remove(plugin);
     }
 
+    /// Remplace les raccourcis du script d'initialisation ; ceux de la configuration restent
+    /// prioritaires. Renvoie les raccourcis invalides.
+    pub fn set_script_bindings(
+        &mut self,
+        bindings: Vec<(String, String)>,
+    ) -> Vec<crate::keymap::KeymapIssue> {
+        self.script_bindings = bindings;
+        let config = self.config().clone();
+        self.apply_config(config)
+    }
+
     /// Raccourcis par défaut des plugins : (touches, commande). Placés entre ceux de l'IDE et
     /// ceux de l'utilisateur, qui les remplacent.
     pub fn set_plugin_bindings(

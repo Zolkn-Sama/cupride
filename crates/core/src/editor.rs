@@ -65,6 +65,8 @@ pub struct Editor {
     keymap: Keymap,
     /// Raccourcis par défaut des plugins, entre ceux de l'IDE et ceux de l'utilisateur.
     pub(crate) plugin_bindings: Vec<(String, String)>,
+    /// Raccourcis du script d'initialisation (`cupride.bind`), après ceux des plugins.
+    pub(crate) script_bindings: Vec<(String, String)>,
     /// Groupes de commandes qui appartiennent à des plugins.
     pub(crate) plugin_groups: std::collections::BTreeSet<String>,
     /// Éléments de la barre d'état des plugins (`<plugin>.<id>` → texte).
@@ -75,6 +77,8 @@ pub struct Editor {
     config_loaded: bool,
     /// Réglages du projet qui lancent des programmes, ignorés faute d'avoir été acceptés.
     untrusted: Option<String>,
+    /// Profil actif.
+    profile: Option<String>,
     /// Thème d'avant l'aperçu en cours (`theme preview`), rétabli par `theme cancel`.
     pub(crate) theme_preview: Option<String>,
     /// Dossier des données (sessions, layouts, historique des commandes).
@@ -210,6 +214,7 @@ impl Editor {
             commands: CommandRegistry::new(),
             keymap: Keymap::new(),
             plugin_bindings: Vec::new(),
+            script_bindings: Vec::new(),
             plugin_groups: std::collections::BTreeSet::new(),
             plugin_status: BTreeMap::new(),
             config: Config::default(),
@@ -217,6 +222,7 @@ impl Editor {
             config_loaded: false,
             untrusted: None,
             theme_preview: None,
+            profile: None,
             data_dir: None,
             layouts_dir: None,
             events: EventBus::new(),
@@ -947,8 +953,116 @@ impl Editor {
     /// Change le dossier des données (instance indépendante) ; les layouts nommés vont dans son
     /// sous-dossier `layouts`.
     pub fn set_data_dir(&mut self, dir: Option<PathBuf>) {
-        self.layouts_dir = dir.as_ref().map(|d| d.join("layouts"));
         self.data_dir = dir;
+        // Profil choisi lors d'une session précédente.
+        self.profile = self
+            .data_dir
+            .as_ref()
+            .and_then(|d| std::fs::read_to_string(d.join(PROFILE_FILE)).ok())
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        self.refresh_layouts_dir();
+    }
+
+    /// Layouts nommés : propres au profil actif.
+    fn refresh_layouts_dir(&mut self) {
+        self.layouts_dir = self.data_dir.as_ref().map(|d| match &self.profile {
+            Some(profile) => d.join("profiles").join(profile).join("layouts"),
+            None => d.join("layouts"),
+        });
+    }
+
+    /// Profil actif ; `None` : aucun (la configuration de l'utilisateur seule).
+    pub fn profile(&self) -> Option<&str> {
+        self.profile.as_deref()
+    }
+
+    /// Dossier des profils, à côté de la configuration.
+    pub fn profiles_dir(&self) -> Option<PathBuf> {
+        Some(self.config_path.as_ref()?.parent()?.join("profiles"))
+    }
+
+    /// Fichier de configuration du profil actif.
+    pub fn profile_config_path(&self) -> Option<PathBuf> {
+        Some(
+            self.profiles_dir()?
+                .join(self.profile.as_ref()?)
+                .join("config.toml"),
+        )
+    }
+
+    /// Profils existants : les dossiers de `profiles/`, triés.
+    pub fn profiles(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .profiles_dir()
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter_map(|e| e.file_name().to_str().map(ToOwned::to_owned))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Passe au profil `name` (`None` : aucun profil), le garde pour les prochaines sessions et
+    /// recharge la configuration. Le profil doit exister (`profile create`).
+    pub fn switch_profile(&mut self, name: Option<&str>) -> Result<Vec<String>, CommandError> {
+        if let Some(name) = name
+            && !self.profiles().iter().any(|p| p == name)
+        {
+            return Err(CommandError::Failed(format!(
+                "profil inconnu : « {name} » ; « profile create {name} » pour le créer"
+            )));
+        }
+        self.profile = name.map(ToOwned::to_owned);
+        self.refresh_layouts_dir();
+        if let Some(dir) = &self.data_dir {
+            let file = dir.join(PROFILE_FILE);
+            let result = match &self.profile {
+                Some(name) => {
+                    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, name))
+                }
+                None => std::fs::remove_file(&file).or_else(|e| match e.kind() {
+                    io::ErrorKind::NotFound => Ok(()),
+                    _ => Err(e),
+                }),
+            };
+            result.map_err(|e| CommandError::Failed(format!("{} : {e}", file.display())))?;
+        }
+        Ok(self.reload_config())
+    }
+
+    /// Crée le profil `name` : un dossier avec un fichier de configuration à compléter.
+    pub fn create_profile(&mut self, name: &str) -> Result<PathBuf, CommandError> {
+        let valid = !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+        if !valid {
+            return Err(CommandError::Failed(format!(
+                "nom de profil invalide : « {name} » (lettres, chiffres, - et _)"
+            )));
+        }
+        let dir = self
+            .profiles_dir()
+            .ok_or_else(|| CommandError::Failed("dossier de configuration introuvable".into()))?
+            .join(name);
+        if dir.exists() {
+            return Err(CommandError::Failed(format!(
+                "le profil « {name} » existe déjà"
+            )));
+        }
+        let file = dir.join("config.toml");
+        let text = format!(
+            "# Profil « {name} » : ces options s'ajoutent à config.toml (et le projet passe après).\n\
+             # Mêmes sections que config.toml. Paquets actifs : [packages] disabled = [\"nom\"].\n\n"
+        );
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&file, text))
+            .map_err(|e| CommandError::Failed(format!("{} : {e}", file.display())))?;
+        Ok(file)
     }
 
     /// Dossier des sessions, dans le dossier des données.
@@ -978,7 +1092,11 @@ impl Editor {
             .iter()
             .filter(|(_, command)| !command.trim().is_empty())
             .map(|(keys, command)| (keys.clone(), command.clone()));
-        let plugins = self.plugin_bindings.clone().into_iter();
+        let plugins = self
+            .plugin_bindings
+            .clone()
+            .into_iter()
+            .chain(self.script_bindings.clone());
         let (mut keymap, issues) =
             Keymap::from_entries(defaults.chain(plugins).chain(user), platform);
         // Les doublons sont voulus : un raccourci de l'utilisateur remplace celui par défaut.
@@ -1020,9 +1138,23 @@ impl Editor {
         let Some(path) = self.config_path.clone() else {
             return vec!["dossier de configuration introuvable : valeurs par défaut".to_owned()];
         };
-        let project = self.project_config_path().filter(|p| p.is_file());
+        let profile = self.profile_config_path();
+        let project = self.project_config_path();
+        let mut layers = Vec::new();
+        if let Some(path) = &profile {
+            layers.push(config::Layer {
+                path,
+                needs_trust: false,
+            });
+        }
+        if let Some(path) = &project {
+            layers.push(config::Layer {
+                path,
+                needs_trust: true,
+            });
+        }
         let trusted = self.trusted_programs();
-        let layered = config::load_layered(&path, project.as_deref(), |programs| {
+        let layered = config::load_layered(&path, &layers, |programs| {
             trusted.as_deref() == Some(programs)
         });
         let loaded = layered.loaded;
@@ -1388,6 +1520,9 @@ fn document_sample(document: &Document) -> String {
         .map_or(end, |r| r.end);
     buffer.slice(0..end).unwrap_or_default()
 }
+
+/// Fichier du dossier des données qui garde le profil actif.
+const PROFILE_FILE: &str = "profile";
 
 /// Chemin absolu et canonique : deux chemins menant au même fichier donnent le même résultat.
 /// Un fichier qui n'existe pas encore est résolu à partir de son dossier.

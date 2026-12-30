@@ -45,6 +45,26 @@ impl Editor {
         Ok(())
     }
 
+    /// Détache le panneau `panel` dans une nouvelle fenêtre, qui reçoit le focus ; il garde son
+    /// document, ses curseurs et son défilement. Refusé pour le seul panneau de sa fenêtre :
+    /// elle resterait vide.
+    pub fn detach_panel(&mut self, panel: PanelId) -> Result<WindowId, CommandError> {
+        let source = self
+            .workspace()
+            .window_of(panel)
+            .ok_or(CommandError::NoActivePanel)?;
+        if self.window_panels(source).len() <= 1 {
+            return Err(CommandError::Failed(
+                "seul panneau de sa fenêtre : rien à détacher".into(),
+            ));
+        }
+        let window = self.workspace_mut().create_window();
+        self.workspace_mut().move_to_window(panel, window)?;
+        self.focus_window(window);
+        self.focus_panel(panel);
+        Ok(window)
+    }
+
     /// Panneaux de la fenêtre `window`.
     pub fn window_panels(&self, window: WindowId) -> Vec<PanelId> {
         self.workspace()
@@ -102,6 +122,31 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detacher_un_panneau() {
+        let mut e = crate::Editor::new();
+        e.new_document();
+        let first = e.active_window().unwrap();
+        assert!(
+            e.detach_panel(e.active_panel().unwrap()).is_err(),
+            "seul panneau"
+        );
+        e.execute("file open --help").ok();
+        e.new_document();
+        e.execute("panel split right").ok();
+        let panel = e.active_panel().unwrap();
+        let count = e.window_panels(first).len();
+        assert!(count >= 2, "{count}");
+        let document = e.panel_document(panel);
+        let window = e.detach_panel(panel).unwrap();
+        assert_ne!(window, first);
+        assert_eq!(e.active_window(), Some(window));
+        assert_eq!(e.window_panels(window), vec![panel]);
+        assert_eq!(e.window_panels(first).len(), count - 1);
+        assert_eq!(e.panel_document(panel), document, "même document");
+        assert_eq!(e.active_panel(), Some(panel));
+    }
+
     use crate::command::CommandError;
     use crate::editor::Editor;
 

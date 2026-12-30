@@ -19,6 +19,7 @@ cupride-pkg.workspace = true
 cupride-plugin-host.workspace = true
 cupride-registry.workspace = true
 cupride-render.workspace = true
+cupride-script.workspace = true
 cupride-terminal.workspace = true
 cupride-ui.workspace = true
 directories.workspace = true

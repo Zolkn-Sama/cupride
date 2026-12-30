@@ -23,6 +23,7 @@ mod pairs;
 mod panel;
 mod pkg;
 mod plugin;
+mod profile;
 mod recovery;
 mod refactor;
 mod search;
@@ -57,6 +58,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     terminal::register(registry)?;
     task::register(registry)?;
     plugin::register(registry)?;
+    profile::register(registry)?;
     pkg::register(registry)?;
     debug::register(registry)?;
     breakpoint::register(registry)?;
