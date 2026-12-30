@@ -1,0 +1,18 @@
+# Manifeste winget (installateur), rendu par packaging/render.sh.
+PackageIdentifier: Zolkn-Sama.CuprIDE
+PackageVersion: @VERSION@
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Commands:
+  - cupride
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Zolkn-Sama/cupride/releases/download/v@VERSION@/cupride-@VERSION@-x86_64-pc-windows-msvc-setup.exe
+    InstallerSha256: @SHA256_WINDOWS_SETUP@
+ManifestType: installer
+ManifestVersion: 1.6.0

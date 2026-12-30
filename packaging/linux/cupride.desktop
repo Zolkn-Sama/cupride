@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CuprIDE
+GenericName=Éditeur de code
+Comment=IDE léger, rapide et entièrement personnalisable
+Exec=cupride %F
+Icon=cupride
+Terminal=false
+Categories=Development;IDE;TextEditor;
+MimeType=text/plain;text/x-rust;text/x-csrc;text/x-chdr;text/markdown;
+StartupWMClass=cupride
+Keywords=editor;ide;code;rust;

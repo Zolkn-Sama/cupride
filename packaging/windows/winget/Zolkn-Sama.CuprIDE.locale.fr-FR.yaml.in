@@ -1,0 +1,20 @@
+# Manifeste winget (description), rendu par packaging/render.sh.
+PackageIdentifier: Zolkn-Sama.CuprIDE
+PackageVersion: @VERSION@
+PackageLocale: fr-FR
+Publisher: Zolkn-Sama
+PublisherUrl: https://github.com/Zolkn-Sama
+PublisherSupportUrl: https://github.com/Zolkn-Sama/cupride/issues
+PackageName: CuprIDE
+PackageUrl: https://github.com/Zolkn-Sama/cupride
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/Zolkn-Sama/cupride/blob/v@VERSION@/LICENSE
+ShortDescription: IDE léger, rapide et entièrement personnalisable
+Moniker: cupride
+Tags:
+  - editor
+  - ide
+  - rust
+ReleaseNotesUrl: https://github.com/Zolkn-Sama/cupride/releases/tag/v@VERSION@
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
