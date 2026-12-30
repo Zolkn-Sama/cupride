@@ -212,6 +212,8 @@ pub(crate) struct App {
     last_replacement: String,
     /// Recherche dans le projet, en arrière-plan.
     project_search: ProjectWorker,
+    /// Script d'initialisation (`init.lua`), s'il y en a un.
+    script: Option<cupride_script::Script>,
     /// Statut Git en arrière-plan.
     git: GitWorker,
     /// Génération Git déjà affichée.
@@ -361,6 +363,7 @@ impl App {
             search_jump: false,
             last_replacement: String::new(),
             project_search: ProjectWorker::default(),
+            script: None,
             git: GitWorker::default(),
             git_shown: 0,
             last_backup: Instant::now(),
@@ -632,6 +635,10 @@ impl App {
     /// Après toute commande (raccourci, ligne de commande) : demandes à l'interface, réglages
     /// rechargés, curseur rallumé et nouvelle image.
     fn after_any_command(&mut self, start: Instant) {
+        // Fonctions du script abonnées aux événements : leurs commandes passent aussi par ici.
+        if let Some(script) = &self.script {
+            script.pump(&mut self.editor);
+        }
         self.process_ui_requests();
         self.pump_plugins();
         self.process_ui_requests();
@@ -678,6 +685,44 @@ impl App {
         };
         tracing::info!("{message}");
         self.editor.notify(level, message);
+    }
+
+    /// Fichier du script d'initialisation, à côté de la configuration.
+    fn script_path(&self) -> Option<std::path::PathBuf> {
+        Some(
+            self.editor
+                .config_path()?
+                .parent()?
+                .join(cupride_script::FILE_NAME),
+        )
+    }
+
+    /// Exécute le script d'initialisation (à nouveau, s'il a changé). Ses erreurs sont
+    /// notifiées ; elles n'empêchent jamais l'IDE de fonctionner.
+    fn load_script(&mut self) {
+        self.script = None;
+        self.editor.set_script_bindings(Vec::new());
+        if let Some(path) = self.script_path() {
+            self.script = cupride_script::Script::load(&mut self.editor, &path);
+        }
+    }
+
+    /// Le script d'initialisation a changé sur le disque : réexécuté.
+    fn script_files_changed(&mut self, changed: &[std::path::PathBuf]) {
+        let Some(path) = self.script_path() else {
+            return;
+        };
+        if !changed.iter().any(|p| same_file(p, &path)) {
+            return;
+        }
+        let errors = self.editor.notifications().history().count();
+        self.load_script();
+        if self.editor.notifications().history().count() == errors && path.is_file() {
+            self.editor.notify(
+                Level::Info,
+                format!("{} rechargé", cupride_script::FILE_NAME),
+            );
+        }
     }
 
     /// Dossier des thèmes de l'utilisateur, à côté de la configuration.
@@ -1991,6 +2036,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.plugin_files_changed(&changed);
                 self.config_files_changed(&changed);
                 self.theme_files_changed(&changed);
+                self.script_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 if changed.iter().any(|p| cupride_core::git::affects_status(p)) {
@@ -2022,6 +2068,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.start_plugins();
         self.load_installed_packages(&[]);
         self.refresh_packages();
+        self.load_script();
         self.after_any_command(Instant::now());
     }
 
