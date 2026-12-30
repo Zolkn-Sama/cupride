@@ -646,10 +646,15 @@ impl App {
     /// Le fichier de configuration a changé sur le disque : il est relu et appliqué. Invalide,
     /// il ne remplace rien : l'erreur est signalée et la configuration en place reste.
     fn config_files_changed(&mut self, changed: &[std::path::PathBuf]) {
-        let Some(config) = self.editor.config_path().map(std::path::Path::to_path_buf) else {
-            return;
-        };
-        if !changed.iter().any(|path| same_file(path, &config)) {
+        let files = [
+            self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.project_config_path(),
+        ];
+        let touched = files
+            .iter()
+            .flatten()
+            .any(|file| changed.iter().any(|path| same_file(path, file)));
+        if !touched {
             return;
         }
         let messages = self.editor.reload_config();
@@ -2072,11 +2077,16 @@ impl ApplicationHandler<AppEvent> for App {
                 .filter_map(|(_, d)| d.path()?.parent().map(std::path::Path::to_path_buf))
                 .filter(|dir| dir.is_dir()),
         );
-        // Dossier de la configuration : rechargée à chaud quand le fichier change.
-        if let Some(dir) = self.editor.config_path().and_then(std::path::Path::parent)
-            && dir.is_dir()
-        {
-            watched.insert(dir.to_path_buf());
+        // Dossiers de la configuration, de l'utilisateur et du projet : rechargée à chaud
+        // quand un des fichiers change.
+        let config_dirs = [
+            self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.project_config_path(),
+        ];
+        for dir in config_dirs.iter().flatten().filter_map(|p| p.parent()) {
+            if dir.is_dir() {
+                watched.insert(dir.to_path_buf());
+            }
         }
         // Plugins en développement ([plugins] paths) : rechargés à chaud.
         watched.extend(self.plugin_watched_dirs());

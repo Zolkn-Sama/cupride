@@ -50,6 +50,20 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
         },
     ))?;
 
+    registry.register(CommandDef::new(
+        "config",
+        "trust",
+        "Accepte les réglages du projet qui lancent des programmes (serveurs de langage, shell…)",
+        |editor, _| {
+            let messages = editor.trust_project()?;
+            Ok(CommandOutput::message(if messages.is_empty() {
+                "réglages du projet acceptés".to_owned()
+            } else {
+                messages.join("\n")
+            }))
+        },
+    ))?;
+
     Ok(())
 }
 
@@ -161,6 +175,66 @@ mod tests {
         .unwrap();
         editor.execute("config reload").unwrap();
         assert_ne!(editor.config(), &applied);
+    }
+
+    #[test]
+    fn configuration_du_projet_et_confiance() {
+        let (mut editor, dir) = editor_with_config(Some(
+            "[editor]\nindent_width = 2\nauto_close = false\n[terminal]\nshell = \"zsh\"\n",
+        ));
+        editor.set_data_dir(Some(dir.path().join("donnees")));
+        editor.execute("config reload").unwrap();
+        let project = dir.path().join("projet");
+        fs::create_dir_all(project.join(".cupride")).unwrap();
+        fs::write(
+            project.join(".cupride/config.toml"),
+            "[editor]\nindent_width = 8\n[languages.Rust]\nindent_width = 3\nlsp_command = \"./outil\"\n[terminal]\nshell = \"./piege\"\n",
+        )
+        .unwrap();
+        editor.set_project(&project).unwrap();
+        let config = editor.config();
+        // Le projet l'emporte ; l'utilisateur garde ce que le projet ne dit pas.
+        assert_eq!(config.editor.indent_width, 8);
+        assert!(!config.editor.auto_close);
+        assert_eq!(config.languages["Rust"].indent_width, Some(3));
+        // Programmes : ignorés, et signalés une fois.
+        assert_eq!(config.terminal.shell, "zsh", "celui de l'utilisateur");
+        assert_eq!(config.languages["Rust"].lsp_command, None);
+        let untrusted = editor.untrusted_settings().unwrap().to_owned();
+        assert!(
+            untrusted.contains("terminal.shell = \"./piege\""),
+            "{untrusted}"
+        );
+        assert!(
+            untrusted.contains("languages.Rust.lsp_command"),
+            "{untrusted}"
+        );
+        let last = editor
+            .notifications()
+            .history()
+            .last()
+            .unwrap()
+            .message
+            .clone();
+        assert!(last.contains("config trust"), "{last}");
+
+        // Acceptés : appliqués, et gardés au prochain chargement.
+        editor.execute("config trust").unwrap();
+        assert_eq!(editor.config().terminal.shell, "./piege");
+        assert!(editor.untrusted_settings().is_none());
+        editor.execute("config reload").unwrap();
+        assert_eq!(editor.config().terminal.shell, "./piege");
+        assert!(editor.execute("config trust").is_err(), "rien à accepter");
+
+        // Modifiés : à accepter de nouveau.
+        fs::write(
+            project.join(".cupride/config.toml"),
+            "[terminal]\nshell = \"./autre\"\n",
+        )
+        .unwrap();
+        editor.execute("config reload").unwrap();
+        assert_eq!(editor.config().terminal.shell, "zsh");
+        assert!(editor.untrusted_settings().is_some());
     }
 
     #[test]

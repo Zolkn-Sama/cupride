@@ -25,6 +25,43 @@ relecture.
   (`config.toml:3:23 : ...`), et démarrage avec les valeurs par défaut.
 - Option ou section inconnue (faute de frappe) : ignorée, avec un avertissement.
 
+### Configuration du projet
+
+Un projet peut avoir sa propre configuration, versionnée avec lui : `.cupride/config.toml` à la
+racine du dossier ouvert. Même format, mêmes options ; elle est facultative et rechargée à chaud,
+comme celle de l'utilisateur.
+
+**Ordre de priorité**, du plus faible au plus fort — chaque niveau ne remplace que les options
+qu'il donne :
+
+1. valeurs par défaut de CuprIDE ;
+2. configuration de l'utilisateur (`config.toml`, tableau ci-dessus) ;
+3. configuration du projet (`.cupride/config.toml`) ;
+4. pour un document, la section de son langage (`[languages.<Nom>]`) l'emporte sur les options
+   générales (`[editor]`, `[view]`), en tenant compte des deux fichiers : un
+   `[languages.Rust] indent_width` de l'utilisateur l'emporte sur un `[editor] indent_width` du
+   projet.
+
+Les tables sont fusionnées option par option ; une liste (`rulers`, `lsp_args`) remplace celle du
+niveau inférieur.
+
+**Programmes lancés par un projet** : un dépôt cloné pourrait faire exécuter n'importe quoi. Les
+options d'un projet qui lancent ou chargent des programmes — `[languages.*] lsp_command` et
+`lsp_args`, `[terminal] shell` et `shell_args`, `[plugins] paths`, `[packages] registry` — sont
+**ignorées** tant que l'utilisateur ne les a pas acceptées : une notification les liste, et
+`config trust` les accepte telles qu'elles sont. L'acceptation est gardée dans le dossier des
+données (`trusted-projects.toml`) ; si ces options changent dans le projet, il faut les accepter de
+nouveau. La configuration de l'utilisateur, elle, n'est jamais soumise à confirmation.
+
+```toml
+# .cupride/config.toml d'un dépôt
+[editor]
+indent_width = 2
+
+[languages.Rust]
+format_on_save = true
+```
+
 ## Options
 
 ### `[editor]`
@@ -56,6 +93,7 @@ d'état (`Rust`, `Python`, `Makefile`…).
 | `lsp` | `true`, `false` | Lancer un serveur de langage pour ce langage. |
 | `lsp_command` | texte | Programme du serveur de langage, à la place de celui connu de CuprIDE (ou pour un langage qu'il ne connaît pas). |
 | `lsp_args` | liste de textes | Arguments du serveur (`["--background-index"]`). |
+| `format_on_save` | `true`, `false` | Mise en forme avant l'enregistrement pour ce langage, à la place de `[editor] format_on_save`. |
 
 ```toml
 [languages.Makefile]

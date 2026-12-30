@@ -876,6 +876,165 @@ pub fn parse(path: &Path, text: &str) -> Loaded {
     }
 }
 
+/// Fichier de configuration d'un projet, relatif à son dossier : prioritaire sur celui de
+/// l'utilisateur.
+pub const PROJECT_FILE: &str = ".cupride/config.toml";
+
+/// Réglages qui lancent des programmes, ou en chargent : un dépôt cloné ne doit pas pouvoir en
+/// exécuter sans que l'utilisateur l'ait accepté. `*` : n'importe quelle sous-section.
+const PROGRAM_SETTINGS: [&[&str]; 6] = [
+    &["languages", "*", "lsp_command"],
+    &["languages", "*", "lsp_args"],
+    &["terminal", "shell"],
+    &["terminal", "shell_args"],
+    &["plugins", "paths"],
+    &["packages", "registry"],
+];
+
+/// Réglages de `table` qui lancent des programmes, une ligne `clé = valeur` chacun, triés : ce
+/// texte est ce que l'utilisateur accepte (`config trust`), et ce qui est comparé ensuite.
+pub fn program_settings(table: &toml::Table) -> String {
+    fn walk(value: &toml::Value, path: &[&str], prefix: String, out: &mut Vec<String>) {
+        let Some((first, rest)) = path.split_first() else {
+            out.push(format!("{prefix} = {value}"));
+            return;
+        };
+        let Some(table) = value.as_table() else {
+            return;
+        };
+        for (key, child) in table {
+            if *first == "*" || first == key {
+                let prefix = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                walk(child, rest, prefix, out);
+            }
+        }
+    }
+    let root = toml::Value::Table(table.clone());
+    let mut out = Vec::new();
+    for path in PROGRAM_SETTINGS {
+        walk(&root, path, String::new(), &mut out);
+    }
+    out.sort();
+    out.join("\n")
+}
+
+/// Retire de `table` les réglages qui lancent des programmes.
+fn strip_program_settings(table: &mut toml::Table) {
+    fn strip(table: &mut toml::Table, path: &[&str]) {
+        let Some((first, rest)) = path.split_first() else {
+            return;
+        };
+        let keys: Vec<String> = table
+            .keys()
+            .filter(|k| *first == "*" || first == k)
+            .cloned()
+            .collect();
+        for key in keys {
+            if rest.is_empty() {
+                table.remove(&key);
+            } else if let Some(child) = table.get_mut(&key).and_then(toml::Value::as_table_mut) {
+                strip(child, rest);
+            }
+        }
+    }
+    for path in PROGRAM_SETTINGS {
+        strip(table, path);
+    }
+}
+
+/// Fusionne `overlay` dans `base` : les tables sont fusionnées clé par clé, toute autre valeur
+/// (listes comprises) remplace celle de `base`.
+pub fn merge(base: &mut toml::Table, overlay: toml::Table) {
+    for (key, value) in overlay {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(base)), toml::Value::Table(overlay)) => merge(base, overlay),
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
+}
+
+/// Configuration en couches : valeurs par défaut, fichier de l'utilisateur, fichier du projet.
+#[derive(Debug, Clone, Default)]
+pub struct Layered {
+    /// Configuration fusionnée, erreur et avertissements.
+    pub loaded: Loaded,
+    /// Réglages du projet qui lancent des programmes, ignorés faute d'avoir été acceptés.
+    pub untrusted: Option<String>,
+}
+
+/// Charge le fichier de l'utilisateur, puis celui du projet par-dessus, s'il existe. Les réglages
+/// du projet qui lancent des programmes ne sont gardés que si `trusted` les accepte.
+pub fn load_layered(
+    user: &Path,
+    project: Option<&Path>,
+    trusted: impl Fn(&str) -> bool,
+) -> Layered {
+    let base = load(user);
+    let project_text = project.and_then(|path| Some((path, fs::read_to_string(path).ok()?)));
+    let Some((project, text)) = project_text else {
+        return Layered {
+            loaded: base,
+            untrusted: None,
+        };
+    };
+    if base.error.is_some() {
+        return Layered {
+            loaded: base,
+            untrusted: None,
+        };
+    }
+    // Chaque fichier est vérifié seul : une erreur donne sa ligne et sa colonne.
+    let checked = parse(project, &text);
+    if checked.error.is_some() {
+        return Layered {
+            loaded: checked,
+            untrusted: None,
+        };
+    }
+    let mut overlay: toml::Table = toml::from_str(&text).unwrap_or_default();
+    let programs = program_settings(&overlay);
+    let untrusted = (!programs.is_empty() && !trusted(&programs)).then(|| {
+        strip_program_settings(&mut overlay);
+        programs
+    });
+    let mut merged: toml::Table = fs::read_to_string(user)
+        .ok()
+        .and_then(|t| toml::from_str(&t).ok())
+        .unwrap_or_default();
+    merge(&mut merged, overlay);
+    let mut warnings = base.warnings;
+    warnings.extend(
+        checked
+            .warnings
+            .into_iter()
+            .map(|w| format!("{} : {w}", project.display())),
+    );
+    let loaded = match toml::Value::Table(merged).try_into::<Config>() {
+        Ok(config) => Loaded {
+            config,
+            error: None,
+            warnings,
+        },
+        Err(error) => Loaded {
+            config: Config::default(),
+            error: Some(ConfigError {
+                path: project.to_owned(),
+                line: None,
+                column: None,
+                message: format!("{error}, valeurs par défaut utilisées"),
+            }),
+            warnings,
+        },
+    };
+    Layered { loaded, untrusted }
+}
+
 /// Ligne et colonne (à partir de 1, colonne en caractères) de la position `offset`.
 fn line_column(text: &str, offset: usize) -> (usize, usize) {
     let before = &text[..offset.min(text.len())];
