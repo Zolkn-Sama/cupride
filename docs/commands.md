@@ -419,7 +419,8 @@ Voir [`configuration.md`](configuration.md) pour les options.
 | Commande | Description |
 |---|---|
 | `config open` | Ouvre le fichier de configuration dans l'IDE ; s'il n'existe pas, il est prérempli avec les options par défaut. |
-| `config reload` | Relit le fichier de configuration et l'applique ; affiche les erreurs (avec ligne et colonne) et les avertissements. |
+| `config reload` | Relit les fichiers de configuration (utilisateur, puis projet) et les applique ; affiche les erreurs (avec ligne et colonne) et les avertissements. Un fichier invalide ne remplace rien : la configuration en place reste. Inutile en temps normal : les fichiers sont rechargés à chaud. |
+| `config trust` | Accepte les options du projet (`.cupride/config.toml`) qui lancent des programmes (serveurs de langage, shell, plugins, registre), ignorées jusque-là ; à refaire si elles changent. |
 
 ## `view` — affichage
 
