@@ -4,6 +4,8 @@
 //! - arborescence du projet, dossiers lus quand on les déplie ;
 //! - fichiers ignorés (`.gitignore`) en gris, masqués ou affichés selon `[explorer] ignored` ;
 //!   le dossier `.git` n'est jamais affiché ;
+//! - état Git : fichiers modifiés, ajoutés, non suivis ou en conflit colorés et suivis de leur
+//!   lettre (`M`, `A`, `U`, `C`) ; un dossier prend l'état le plus important de son contenu ;
 //! - Entrée ou double clic : ouvre un fichier, déplie ou replie un dossier ; Espace : aperçu ;
 //!   → déplie, ← replie ou remonte au dossier parent ; F2 : renommer ; Suppr : corbeille (les
 //!   commandes `explorer …` de l'IDE, que les documents ouverts suivent) ;
@@ -13,7 +15,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use cupride_plugin_sdk::files::{self, Entry};
+use cupride_plugin_sdk::files::{self, Entry, GitStatus};
 use cupride_plugin_sdk::{Color, Event, Line, PanelId, Plugin, execute, select_line, set_panel};
 
 /// Affichage des fichiers ignorés.
@@ -22,6 +24,17 @@ enum Ignored {
     Dim,
     Hide,
     Show,
+}
+
+/// Couleur et lettre d'un état Git.
+fn git_style(status: GitStatus) -> (Color, char) {
+    match status {
+        GitStatus::Untracked => (Color::Info, 'U'),
+        GitStatus::Added => (Color::Info, 'A'),
+        GitStatus::Modified => (Color::Warning, 'M'),
+        GitStatus::Deleted => (Color::Error, 'D'),
+        GitStatus::Conflicted => (Color::Error, 'C'),
+    }
 }
 
 /// État de l'explorateur.
@@ -133,10 +146,14 @@ impl Tree {
                 entry.name.clone()
             };
             let mut line = Line::new().colored(marker, Color::Muted);
-            line = if entry.ignored && ignored == Ignored::Dim {
-                line.colored(&label, Color::Muted)
-            } else {
-                line.text(&label)
+            line = match entry.git.map(git_style) {
+                Some((color, letter)) => line
+                    .colored(&label, color)
+                    .colored(&format!(" {letter}"), color),
+                None if entry.ignored && ignored == Ignored::Dim => {
+                    line.colored(&label, Color::Muted)
+                }
+                None => line.text(&label),
             };
             lines.push(line.value(&path).indent(depth));
             if open {
@@ -235,6 +252,11 @@ impl Plugin for Fichiers {
                         tree.children.remove(dir);
                     }
                 }
+                tree.render();
+            }
+            Event::GitChanged => {
+                // L'état Git est donné avec les entrées : tous les dossiers lus sont relus.
+                tree.children.clear();
                 tree.render();
             }
             Event::Reveal(path) => {

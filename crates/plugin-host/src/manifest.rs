@@ -3,7 +3,7 @@
 //! ```toml
 //! name = "bonjour"          # minuscules, chiffres et tirets ; préfixe de ses commandes
 //! version = "1.0.0"
-//! api = "0.1.0"             # version de l'API des plugins pour laquelle il est construit
+//! api = "0.2.0"             # version de l'API des plugins pour laquelle il est construit
 //! description = "Dit bonjour"
 //! component = "plugin.wasm" # composant WebAssembly, relatif au dossier (par défaut)
 //! activation = ["language:Rust"]  # déclencheurs : "startup", "language:<Nom>"
@@ -56,7 +56,7 @@ impl std::str::FromStr for Trigger {
 }
 
 /// Événements auxquels un plugin s'abonne.
-pub const EVENTS: [&str; 7] = [
+pub const EVENTS: [&str; 8] = [
     "opened",
     "saved",
     "closed",
@@ -64,6 +64,7 @@ pub const EVENTS: [&str; 7] = [
     "focus-changed",
     "files-changed",
     "reveal",
+    "git-changed",
 ];
 
 /// Type de panneau déclaré.
@@ -267,12 +268,12 @@ mod tests {
     #[test]
     fn manifeste() {
         let manifest = Manifest::parse(
-            "name = \"bonjour\"\nversion = \"1.0.0\"\napi = \"0.1.0\"\n",
+            "name = \"bonjour\"\nversion = \"1.0.0\"\napi = \"0.2.0\"\n",
             Path::new("/plugins/bonjour"),
         )
         .unwrap();
         assert_eq!(manifest.name, "bonjour");
-        assert_eq!(manifest.api, ApiVersion::new(0, 1, 0));
+        assert_eq!(manifest.api, ApiVersion::new(0, 2, 0));
         assert_eq!(
             manifest.component,
             Path::new("/plugins/bonjour/plugin.wasm")
@@ -284,7 +285,7 @@ mod tests {
         let manifest = Manifest::parse(
             r#"name = "md"
 version = "1.0.0"
-api = "0.1.0"
+api = "0.2.0"
 activation = ["language:Markdown"]
 events = ["saved"]
 
@@ -310,7 +311,7 @@ title = "Aperçu"
             manifest.commands[0].default_keys.as_deref(),
             Some("mod+k v")
         );
-        let base = "name = \"a\"\nversion = \"1\"\napi = \"0.1.0\"\n";
+        let base = "name = \"a\"\nversion = \"1\"\napi = \"0.2.0\"\n";
         for bad in [
             "activation = [\"toujours\"]\n",
             "events = [\"clic\"]\n",
@@ -330,7 +331,7 @@ title = "Aperçu"
         let dir = Path::new("/p");
         assert!(
             Manifest::parse(
-                "name = \"Bonjour\"\nversion = \"1\"\napi = \"0.1.0\"\n",
+                "name = \"Bonjour\"\nversion = \"1\"\napi = \"0.2.0\"\n",
                 dir
             )
             .unwrap_err()
@@ -344,7 +345,7 @@ title = "Aperçu"
         assert!(Manifest::parse("name = \"a\"\nversion = \"1\"\n", dir).is_err());
         assert!(
             Manifest::parse(
-                "name = \"a\"\nversion = \"1\"\napi = \"0.1.0\"\nx = 1\n",
+                "name = \"a\"\nversion = \"1\"\napi = \"0.2.0\"\nx = 1\n",
                 dir
             )
             .is_err()

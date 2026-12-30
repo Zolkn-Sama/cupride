@@ -71,6 +71,8 @@ pub enum Event {
     FilesChanged(Vec<String>),
     /// L'IDE demande de montrer ce fichier ou ce dossier.
     Reveal(String),
+    /// Le statut Git du projet a changé : relire les entrées des dossiers affichés.
+    GitChanged,
 }
 
 #[doc(hidden)]
@@ -84,6 +86,7 @@ pub fn __event(event: bindings::exports::cupride::plugin::guest::Event) -> Event
         E::FocusChanged(id) => Event::FocusChanged(id),
         E::FilesChanged(paths) => Event::FilesChanged(paths),
         E::Reveal(path) => Event::Reveal(path),
+        E::GitChanged => Event::GitChanged,
     }
 }
 
@@ -422,7 +425,7 @@ pub mod files {
     use crate::bindings::cupride::plugin::files as wit_files;
 
     /// Entrée d'un dossier.
-    pub use wit_files::Entry;
+    pub use wit_files::{Entry, GitStatus};
 
     /// Contenu d'un fichier.
     pub fn read(path: &str) -> Result<String, Error> {

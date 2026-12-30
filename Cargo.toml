@@ -16,6 +16,7 @@ members = [
     "crates/plugin-host",
     "crates/plugin-sdk",
     "crates/pkg",
+    "crates/git",
     "examples/plugins/bonjour",
     "plugins/fichiers",
     "plugins/bibliotheque",
@@ -52,6 +53,7 @@ cupride-plugin-host = { path = "crates/plugin-host" }
 cupride-plugin-sdk = { path = "crates/plugin-sdk" }
 cupride-plugin-pack = { path = "tools/plugin-pack" }
 cupride-pkg = { path = "crates/pkg" }
+cupride-git = { path = "crates/git" }
 cupride-registry = { path = "tools/registry" }
 
 # Erreurs : thiserror dans les bibliothèques, anyhow dans les binaires.
@@ -134,6 +136,9 @@ getrandom = "0.4.3"
 # Registre : téléchargements HTTPS (rustls avec ring, racines de Mozilla)
 ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+
+# Git en Rust pur : statut, contenu à HEAD (sans lancer le programme `git`)
+gix = { version = "0.91.0", default-features = false, features = ["status", "parallel", "sha1"] }
 
 # Journalisation
 tracing = "0.1.41"

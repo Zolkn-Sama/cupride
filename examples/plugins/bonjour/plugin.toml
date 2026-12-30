@@ -1,6 +1,6 @@
 name = "bonjour"
 version = "0.1.0"
-api = "0.1.0"
+api = "0.2.0"
 description = "Plugin d'exemple : salutations, nombre de mots, plan d'un document Markdown"
 component = "plugin.wasm"
 activation = ["language:Markdown"]

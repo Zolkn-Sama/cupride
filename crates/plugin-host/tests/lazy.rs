@@ -23,7 +23,7 @@ fn write_plugin(dir: &Path, name: &str, extra: &str, bytes: &[u8]) {
     std::fs::create_dir_all(&plugin).expect("dossier du plugin");
     std::fs::write(
         plugin.join("plugin.toml"),
-        format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.1.0\"\n{extra}"),
+        format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2.0\"\n{extra}"),
     )
     .expect("manifeste");
     std::fs::write(plugin.join("plugin.wasm"), bytes).expect("composant");

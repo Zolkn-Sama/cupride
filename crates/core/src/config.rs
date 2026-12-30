@@ -110,11 +110,12 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # error_timeout_ms = 8000
 
 [status_bar]
-# Éléments de la barre d'état, à gauche et à droite : "file" (nom du fichier), "modified"
+# Éléments de la barre d'état, à gauche et à droite : "branch" (branche Git), "file" (nom du
+# fichier), "modified"
 # (modifications non enregistrées), "keys" (séquence de touches en cours), "selections" (nombre
 # de curseurs), "position" (ligne et colonne), "indent" (tabulations ou espaces), "line_ending",
 # "encoding", "language".
-# left = ["file", "modified", "keys", "diagnostic"]
+# left = ["branch", "file", "modified", "keys", "diagnostic"]
 # right = ["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]
 
 [tabs]
@@ -401,7 +402,7 @@ impl Default for StatusBarConfig {
     fn default() -> Self {
         let names = |items: &[&str]| items.iter().map(|s| (*s).to_owned()).collect();
         Self {
-            left: names(&["file", "modified", "keys", "diagnostic"]),
+            left: names(&["branch", "file", "modified", "keys", "diagnostic"]),
             right: names(&[
                 "diagnostics",
                 "selections",

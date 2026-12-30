@@ -53,7 +53,7 @@ d'exemple complet est [`examples/plugins/bonjour`](../examples/plugins/bonjour).
    ```toml
    name = "mon-plugin"
    version = "0.1.0"
-   api = "0.1.0"
+   api = "0.2.0"
 
    [[command]]
    name = "saluer"
@@ -90,7 +90,7 @@ Chaque plugin est un dossier avec un manifeste `plugin.toml` et son composant :
 ```toml
 name = "bonjour"            # minuscules, chiffres et tirets : préfixe de ses commandes
 version = "1.0.0"
-api = "0.1.0"               # version de l'API pour laquelle il est construit
+api = "0.2.0"               # version de l'API pour laquelle il est construit
 description = "Dit bonjour"
 component = "plugin.wasm"   # relatif au dossier (valeur par défaut)
 activation = ["language:Markdown"]  # déclencheurs : "startup", "language:<Nom>"
@@ -178,8 +178,11 @@ pendant un appel : un plugin inactif ne coûte aucun CPU.
 
 ## Version et compatibilité
 
-Version actuelle de l'API : **0.1.0**. Elle est déclarée dans le WIT
-(`package cupride:plugin@0.1.0;`) et dans le manifeste de chaque plugin, qui indique la version
+Historique : **0.2.0** ajoute l'état Git des entrées (`files.entry.git`) et l'événement
+`git-changed` ; les plugins construits pour 0.1.0 sont à reconstruire avec `api = "0.2.0"`.
+
+Version actuelle de l'API : **0.2.0**. Elle est déclarée dans le WIT
+(`package cupride:plugin@0.2.0;`) et dans le manifeste de chaque plugin, qui indique la version
 pour laquelle il a été construit. L'IDE refuse de charger un plugin incompatible, avec un message
 qui dit lequel des deux mettre à jour.
 
@@ -271,7 +274,7 @@ puis `plugin grant fichiers` (lecture du projet, commandes de l'IDE).
 | `documents` | Lister les documents ouverts, lire leur texte, leurs lignes et leurs sélections ; appliquer des remplacements (une modification annulable) ; ouvrir un fichier. | `documents.write` pour modifier ou ouvrir |
 | `panels` | Déclarer un type de panneau ; fournir son contenu (lignes de texte stylées, sélectionnables) et son titre ; choisir une ligne. | — |
 | `ui` | Notifications ; éléments de la barre d'état. | — |
-| `files` | Lire, écrire, lister des fichiers (avec les fichiers ignorés par `.gitignore`), dossier du projet, surveiller des dossiers (`files-changed`). | `files`, avec une portée (dossiers) |
+| `files` | Lire, écrire, lister des fichiers (avec les fichiers ignorés par `.gitignore` et l'état Git de chaque entrée), dossier du projet, surveiller des dossiers (`files-changed`). | `files`, avec une portée (dossiers) |
 | `config` | Lire les options de la configuration de l'IDE, telles qu'elles s'appliquent. | — |
 | `packages` | Lire les paquets du registre (index en cache) et leur version installée, pour une bibliothèque de paquets. | — |
 | `clipboard` | Lire et remplacer le texte du presse-papiers. | `clipboard` |
@@ -294,7 +297,7 @@ L'interface `guest` est appelée par l'hôte :
 |---|---|
 | `activate(api-version)` | Au chargement : enregistrer commandes et panneaux. Une erreur désactive le plugin. |
 | `run-command(name, arguments)` | Une commande du plugin est exécutée (palette, raccourci, ligne de commande, CLI externe). |
-| `on-event(event)` | Un événement auquel le plugin s'est abonné : document ouvert, enregistré, fermé, modifié ; document actif changé ; fichiers surveillés changés ; fichier à montrer (`reveal`). |
+| `on-event(event)` | Un événement auquel le plugin s'est abonné : document ouvert, enregistré, fermé, modifié ; document actif changé ; fichiers surveillés changés ; fichier à montrer (`reveal`) ; statut Git du projet changé (`git-changed`). |
 | `panel-opened(panel, kind)` | Un panneau du plugin s'ouvre ou change de taille. |
 | `panel-activated(panel, value)` | Entrée ou double clic sur une ligne sélectionnable d'un panneau du plugin. |
 | `panel-key(panel, key, value)` | Une touche déclarée par le panneau (`keys = ["left", "f2", "delete"]` dans `[[panel]]`), avec la valeur de la ligne choisie. |
