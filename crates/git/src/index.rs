@@ -15,7 +15,7 @@ impl Repository {
             return Ok(None);
         };
         let repo = self.repo.to_thread_local();
-        let index = repo.index_or_empty().map_err(error(Error::Repository))?;
+        let index = fresh_index(&repo);
         let Some(entry) = index.entry_by_path(relative.as_bytes().as_bstr()) else {
             return Ok(None);
         };
@@ -78,7 +78,7 @@ impl Repository {
             return Err(Error::Commit("message vide : commit abandonné".into()));
         }
         let repo = self.repo.to_thread_local();
-        let index = repo.index_or_empty().map_err(error(Error::Repository))?;
+        let index = fresh_index(&repo);
         if index
             .entries()
             .iter()
@@ -160,13 +160,7 @@ impl Repository {
         edit: impl FnOnce(&mut gix::index::File) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let repo = self.repo.to_thread_local();
-        let mut index = repo.open_index().or_else(|_| {
-            // Dépôt neuf : pas encore d'index.
-            Ok::<_, Error>(gix::index::File::from_state(
-                gix::index::State::new(repo.object_hash()),
-                repo.index_path(),
-            ))
-        })?;
+        let mut index = fresh_index(&repo);
         edit(&mut index)?;
         // L'arbre en cache ne correspond plus aux entrées.
         index.remove_tree();
@@ -182,6 +176,18 @@ impl Repository {
         self.relative(path)
             .ok_or_else(|| Error::Repository(format!("{} est hors du dépôt", path.display())))
     }
+}
+
+/// Index lu sur le disque à l'instant, jamais celui que gix garde en cache : deux écritures
+/// rapprochées de même taille peuvent avoir la même date, et le cache ne verrait pas la seconde.
+/// Dépôt neuf : un index vide.
+fn fresh_index(repo: &gix::Repository) -> gix::index::File {
+    repo.open_index().unwrap_or_else(|_| {
+        gix::index::File::from_state(
+            gix::index::State::new(repo.object_hash()),
+            repo.index_path(),
+        )
+    })
 }
 
 /// Remplace (ou ajoute) l'entrée sans conflit de `path`.
