@@ -2,7 +2,15 @@
 
 CuprIDE se configure avec un fichier texte TOML, versionnable avec ses dotfiles. La commande
 `config open` l'ouvre dans l'IDE ; s'il n'existe pas encore, il est prérempli avec toutes les
-options, commentées, avec leur valeur par défaut. `config reload` l'applique sans redémarrer.
+options, commentées, avec leur valeur par défaut.
+
+**Rechargement à chaud** : le fichier est surveillé ; dès qu'il change (enregistré dans CuprIDE
+ou dans un autre éditeur), il est relu et appliqué, sans redémarrer — thème, police, barre d'état,
+raccourcis, réglages des langages. Une notification le confirme. S'il est invalide (erreur de
+syntaxe TOML, valeur d'un mauvais type), **rien ne change** : la configuration en place reste
+appliquée, et une notification d'erreur donne le fichier, la ligne, la colonne et la raison. Au
+démarrage, un fichier invalide fait utiliser les valeurs par défaut. `config reload` force la
+relecture.
 
 ## Emplacement
 
@@ -16,6 +24,43 @@ options, commentées, avec leur valeur par défaut. `config reload` l'applique s
 - Erreur de syntaxe ou de type : message avec la ligne et la colonne
   (`config.toml:3:23 : ...`), et démarrage avec les valeurs par défaut.
 - Option ou section inconnue (faute de frappe) : ignorée, avec un avertissement.
+
+### Configuration du projet
+
+Un projet peut avoir sa propre configuration, versionnée avec lui : `.cupride/config.toml` à la
+racine du dossier ouvert. Même format, mêmes options ; elle est facultative et rechargée à chaud,
+comme celle de l'utilisateur.
+
+**Ordre de priorité**, du plus faible au plus fort — chaque niveau ne remplace que les options
+qu'il donne :
+
+1. valeurs par défaut de CuprIDE ;
+2. configuration de l'utilisateur (`config.toml`, tableau ci-dessus) ;
+3. configuration du projet (`.cupride/config.toml`) ;
+4. pour un document, la section de son langage (`[languages.<Nom>]`) l'emporte sur les options
+   générales (`[editor]`, `[view]`), en tenant compte des deux fichiers : un
+   `[languages.Rust] indent_width` de l'utilisateur l'emporte sur un `[editor] indent_width` du
+   projet.
+
+Les tables sont fusionnées option par option ; une liste (`rulers`, `lsp_args`) remplace celle du
+niveau inférieur.
+
+**Programmes lancés par un projet** : un dépôt cloné pourrait faire exécuter n'importe quoi. Les
+options d'un projet qui lancent ou chargent des programmes — `[languages.*] lsp_command` et
+`lsp_args`, `[terminal] shell` et `shell_args`, `[plugins] paths`, `[packages] registry` — sont
+**ignorées** tant que l'utilisateur ne les a pas acceptées : une notification les liste, et
+`config trust` les accepte telles qu'elles sont. L'acceptation est gardée dans le dossier des
+données (`trusted-projects.toml`) ; si ces options changent dans le projet, il faut les accepter de
+nouveau. La configuration de l'utilisateur, elle, n'est jamais soumise à confirmation.
+
+```toml
+# .cupride/config.toml d'un dépôt
+[editor]
+indent_width = 2
+
+[languages.Rust]
+format_on_save = true
+```
 
 ## Options
 
@@ -48,6 +93,7 @@ d'état (`Rust`, `Python`, `Makefile`…).
 | `lsp` | `true`, `false` | Lancer un serveur de langage pour ce langage. |
 | `lsp_command` | texte | Programme du serveur de langage, à la place de celui connu de CuprIDE (ou pour un langage qu'il ne connaît pas). |
 | `lsp_args` | liste de textes | Arguments du serveur (`["--background-index"]`). |
+| `format_on_save` | `true`, `false` | Mise en forme avant l'enregistrement pour ce langage, à la place de `[editor] format_on_save`. |
 
 ```toml
 [languages.Makefile]
@@ -73,7 +119,7 @@ indent_width = 2
 | `cursor_blink_ms` | entier, de 50 à 5000 | `530` | Demi-période du clignotement, en millisecondes. |
 | `highlight_current_line` | `true`, `false` | `true` | Surligne la ligne du curseur principal. |
 | `line_numbers` | `"absolute"`, `"relative"`, `"off"` | `"absolute"` | Numéros de ligne dans la gouttière. `relative` : distance à la ligne du curseur, et numéro réel sur cette ligne. Avec `off`, la colonne des marqueurs (diagnostics, Git, points d'arrêt) reste réservée. |
-| `theme` | identifiant de thème | `"padparadscha"` | Thème de couleurs : `padparadscha`, `clair`, `sombre`, ou un thème de l'utilisateur (voir [Thèmes](#thèmes)). |
+| `theme` | identifiant de thème | `"padparadscha"` | Thème de couleurs : `padparadscha`, `rubis`, `saphir`, `leuco`, `clair`, `sombre`, un thème de l'utilisateur ou d'un paquet (voir [Thèmes](#thèmes)). |
 | `wrap` | `true`, `false` | `false` | Retour à la ligne visuel : une ligne plus large que la zone continue sur les rangées suivantes, coupée de préférence après une espace ; le fichier n'est pas modifié. Désactivé pour les fichiers de plus de 4 Mo. `view wrap` le bascule pour la session. |
 | `whitespace` | `true`, `false` | `false` | Espaces (points) et tabulations (traits) visibles. |
 | `line_endings` | `true`, `false` | `false` | Fins de ligne visibles. |
@@ -286,8 +332,27 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 
 ## Thèmes
 
-Thèmes intégrés : **Padparadscha** (par défaut, sombre), **Clair** et **Sombre**. `theme list`
-les liste, `theme set <nom>` change de thème pour la session ; `[view] theme` le garde.
+Thèmes officiels, intégrés, nommés d'après les variétés de corindon :
+
+| Thème | Style |
+|---|---|
+| **Padparadscha** (`padparadscha`, par défaut) | Saphir rose-orangé sur fond sombre |
+| **Rubis** (`rubis`) | Rouge rubis sur fond sombre et chaud |
+| **Saphir** (`saphir`) | Bleu saphir sur fond nuit |
+| **Leuco** (`leuco`) | Leucosaphir, le corindon incolore : clair et neutre |
+
+**Clair** et **Sombre** restent disponibles. `theme list` liste tous les thèmes, `theme set <nom>`
+change de thème pour la session ; `[view] theme` le garde. `theme preview <nom>` l'essaie
+seulement : `theme set` le garde, `theme cancel` revient au thème d'avant (même après plusieurs
+aperçus).
+
+**Thèmes en paquets** : un paquet de type `theme` (voir [paquets](packages.md)) s'installe avec
+`pkg install <nom>` ou depuis la bibliothèque ; une notification propose alors
+`theme preview <nom>` pour l'essayer avant de le choisir. Son identifiant est le nom du paquet.
+
+**Rechargement à chaud** : un thème du dossier `themes/` modifié est relu aussitôt ; si c'est le
+thème en cours, l'interface change sans redémarrer. Un fichier invalide est signalé et l'ancienne
+version du thème reste.
 
 Un thème de l'utilisateur est un fichier `.toml` du dossier `themes/`, à côté de `config.toml` ;
 son identifiant est le nom du fichier sans l'extension (`themes/rubis.toml` → `rubis`). Chaque

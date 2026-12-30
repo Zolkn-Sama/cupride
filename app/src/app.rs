@@ -651,6 +651,81 @@ impl App {
         self.request_redraw();
     }
 
+    /// Le fichier de configuration a changé sur le disque : il est relu et appliqué. Invalide,
+    /// il ne remplace rien : l'erreur est signalée et la configuration en place reste.
+    fn config_files_changed(&mut self, changed: &[std::path::PathBuf]) {
+        let files = [
+            self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.project_config_path(),
+        ];
+        let touched = files
+            .iter()
+            .flatten()
+            .any(|file| changed.iter().any(|path| same_file(path, file)));
+        if !touched {
+            return;
+        }
+        let messages = self.editor.reload_config();
+        let (level, message) = match messages.as_slice() {
+            [] => (Level::Info, "configuration rechargée".to_owned()),
+            [only] if only.ends_with("configuration précédente conservée") => {
+                (Level::Error, format!("configuration : {only}"))
+            }
+            _ => (
+                Level::Warning,
+                format!("configuration rechargée : {}", messages.join(" ; ")),
+            ),
+        };
+        tracing::info!("{message}");
+        self.editor.notify(level, message);
+    }
+
+    /// Dossier des thèmes de l'utilisateur, à côté de la configuration.
+    fn themes_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.editor.config_path()?.parent()?.join("themes"))
+    }
+
+    /// Des thèmes de l'utilisateur ont changé : relus ; celui en cours est réappliqué aussitôt.
+    fn theme_files_changed(&mut self, changed: &[std::path::PathBuf]) {
+        let Some(dir) = self.themes_dir() else {
+            return;
+        };
+        let files: Vec<&std::path::PathBuf> = changed
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+            .filter(|p| p.parent().is_some_and(|parent| same_file(parent, &dir)))
+            .filter(|p| p.is_file())
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        let mut current = false;
+        for path in files {
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let id = id.to_lowercase();
+            let before = self.themes.get(&id).cloned();
+            let problems = self.themes.load_file(path, &id);
+            // Fichier invalide : l'ancienne version du thème reste.
+            let failed = self.themes.get(&id) == before.as_ref() && !problems.is_empty();
+            for problem in problems {
+                tracing::warn!("{problem}");
+                let level = if failed { Level::Error } else { Level::Warning };
+                self.editor.notify(level, problem);
+            }
+            current |= id == self.theme_id && !failed;
+        }
+        self.editor
+            .set_themes(self.themes.ids().map(ToOwned::to_owned).collect());
+        if current {
+            self.apply_theme();
+            let message = format!("thème « {} » rechargé", self.theme_id);
+            tracing::info!("{message}");
+            self.editor.notify(Level::Info, message);
+        }
+    }
+
     /// Git : blocs de changements des documents modifiés, et statut recalculé en arrière-plan
     /// quand le noyau le demande.
     fn sync_git(&mut self) {
@@ -1914,6 +1989,8 @@ impl ApplicationHandler<AppEvent> for App {
                     return;
                 }
                 self.plugin_files_changed(&changed);
+                self.config_files_changed(&changed);
+                self.theme_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 if changed.iter().any(|p| cupride_core::git::affects_status(p)) {
@@ -2089,6 +2166,21 @@ impl ApplicationHandler<AppEvent> for App {
                 .filter_map(|(_, d)| d.path()?.parent().map(std::path::Path::to_path_buf))
                 .filter(|dir| dir.is_dir()),
         );
+        // Dossiers de la configuration, de l'utilisateur et du projet : rechargée à chaud
+        // quand un des fichiers change.
+        let config_dirs = [
+            self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.project_config_path(),
+        ];
+        for dir in config_dirs.iter().flatten().filter_map(|p| p.parent()) {
+            if dir.is_dir() {
+                watched.insert(dir.to_path_buf());
+            }
+        }
+        // Thèmes de l'utilisateur : rechargés à chaud.
+        if let Some(dir) = self.themes_dir().filter(|d| d.is_dir()) {
+            watched.insert(dir);
+        }
         // Dossier `.git` du dépôt (HEAD, index) : un commit, un changement de branche ou un
         // `git add` dans un terminal mettent le statut Git à jour.
         if let Some(repository) = self.editor.git().repository() {
@@ -2166,5 +2258,35 @@ impl ApplicationHandler<AppEvent> for App {
         self.windows.clear();
         self.os_windows.clear();
         self.gpu = None;
+    }
+}
+
+/// `path`, signalé par la surveillance du disque, désigne le fichier `file` : chemins comparés
+/// une fois résolus (liens, `/private` de macOS), le fichier pouvant avoir été remplacé.
+fn same_file(path: &std::path::Path, file: &std::path::Path) -> bool {
+    if path == file {
+        return true;
+    }
+    let resolve = |p: &std::path::Path| {
+        let name = p.file_name()?;
+        Some(p.parent()?.canonicalize().ok()?.join(name))
+    };
+    resolve(path).is_some_and(|p| Some(p) == resolve(file))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn meme_fichier_malgre_les_liens() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        let resolved = dir.path().canonicalize().unwrap().join("config.toml");
+        assert!(super::same_file(&resolved, &file));
+        assert!(super::same_file(&file, &file));
+        assert!(!super::same_file(&dir.path().join("autre.toml"), &file));
+        // Fichier supprimé puis recréé (enregistrement atomique) : même chemin.
+        std::fs::remove_file(&file).unwrap();
+        assert!(super::same_file(&resolved, &file));
     }
 }

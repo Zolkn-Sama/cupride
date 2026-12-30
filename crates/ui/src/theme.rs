@@ -19,8 +19,14 @@ use serde::Deserialize;
 pub const DEFAULT_THEME: &str = "padparadscha";
 
 /// Thèmes intégrés : (identifiant, contenu du fichier).
-const BUILTIN: [(&str, &str); 3] = [
+/// Thèmes intégrés. Les officiels portent le nom d'une variété de corindon (Padparadscha,
+/// Rubis, Saphir, Leuco pour le leucosaphir, incolore) ; Clair et Sombre restent pour les
+/// configurations existantes.
+const BUILTIN: [(&str, &str); 6] = [
     ("padparadscha", include_str!("../themes/padparadscha.toml")),
+    ("rubis", include_str!("../themes/rubis.toml")),
+    ("saphir", include_str!("../themes/saphir.toml")),
+    ("leuco", include_str!("../themes/leuco.toml")),
     ("clair", include_str!("../themes/clair.toml")),
     ("sombre", include_str!("../themes/sombre.toml")),
 ];
@@ -382,8 +388,16 @@ mod tests {
         let themes = Themes::default();
         assert_eq!(
             themes.ids().collect::<Vec<_>>(),
-            ["clair", "padparadscha", "sombre"]
+            [
+                "clair",
+                "leuco",
+                "padparadscha",
+                "rubis",
+                "saphir",
+                "sombre"
+            ]
         );
+        assert_eq!(themes.get("leuco").unwrap().name, "Leuco");
         // Le fichier de Padparadscha décrit exactement le thème par défaut.
         assert_eq!(themes.get("padparadscha"), Some(&Theme::default()));
         assert_eq!(themes.get("Clair").unwrap().name, "Clair");

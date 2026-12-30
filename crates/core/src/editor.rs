@@ -71,6 +71,12 @@ pub struct Editor {
     pub(crate) plugin_status: BTreeMap<String, String>,
     config: Config,
     config_path: Option<PathBuf>,
+    /// Le fichier de configuration a déjà été lu : un fichier invalide ne remplace plus rien.
+    config_loaded: bool,
+    /// Réglages du projet qui lancent des programmes, ignorés faute d'avoir été acceptés.
+    untrusted: Option<String>,
+    /// Thème d'avant l'aperçu en cours (`theme preview`), rétabli par `theme cancel`.
+    pub(crate) theme_preview: Option<String>,
     /// Dossier des données (sessions, layouts, historique des commandes).
     data_dir: Option<PathBuf>,
     /// Dossier des layouts nommés (un sous-dossier par projet).
@@ -208,6 +214,9 @@ impl Editor {
             plugin_status: BTreeMap::new(),
             config: Config::default(),
             config_path: None,
+            config_loaded: false,
+            untrusted: None,
+            theme_preview: None,
             data_dir: None,
             layouts_dir: None,
             events: EventBus::new(),
@@ -1011,15 +1020,98 @@ impl Editor {
         let Some(path) = self.config_path.clone() else {
             return vec!["dossier de configuration introuvable : valeurs par défaut".to_owned()];
         };
-        let loaded = config::load(&path);
+        let project = self.project_config_path().filter(|p| p.is_file());
+        let trusted = self.trusted_programs();
+        let layered = config::load_layered(&path, project.as_deref(), |programs| {
+            trusted.as_deref() == Some(programs)
+        });
+        let loaded = layered.loaded;
+        let first = !std::mem::replace(&mut self.config_loaded, true);
+        // Fichier invalide après un premier chargement (rechargement à chaud, `config reload`) :
+        // rien ne change ; au démarrage, les valeurs par défaut.
+        if let Some(error) = &loaded.error
+            && !first
+        {
+            return vec![error.kept()];
+        }
         let mut messages: Vec<String> = loaded.error.iter().map(ToString::to_string).collect();
         messages.extend(loaded.warnings);
+        if let Some(programs) = &layered.untrusted
+            && self.untrusted.as_ref() != Some(programs)
+        {
+            let list = programs.lines().collect::<Vec<_>>().join(", ");
+            messages.push(format!(
+                "le projet veut lancer des programmes ({list}) : réglages ignorés tant que \
+                 « config trust » ne les a pas acceptés"
+            ));
+        }
+        self.untrusted = layered.untrusted;
         messages.extend(
             self.apply_config(loaded.config)
                 .iter()
                 .map(ToString::to_string),
         );
         messages
+    }
+
+    /// Fichier de configuration du projet ouvert (`.cupride/config.toml`), qu'il existe ou non.
+    pub fn project_config_path(&self) -> Option<PathBuf> {
+        Some(self.project.as_ref()?.join(config::PROJECT_FILE))
+    }
+
+    /// Réglages du projet qui lancent des programmes, ignorés faute d'avoir été acceptés.
+    pub fn untrusted_settings(&self) -> Option<&str> {
+        self.untrusted.as_deref()
+    }
+
+    /// Fichier des projets de confiance : pour chaque dossier, les réglages acceptés.
+    fn trusted_projects_file(&self) -> Option<PathBuf> {
+        Some(self.data_dir.as_ref()?.join("trusted-projects.toml"))
+    }
+
+    /// Réglages acceptés pour le projet ouvert.
+    fn trusted_programs(&self) -> Option<String> {
+        let file = self.trusted_projects_file()?;
+        let project = self.project.as_ref()?.to_string_lossy().into_owned();
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+        table.get(&project)?.as_str().map(ToOwned::to_owned)
+    }
+
+    /// Accepte les réglages du projet qui lancent des programmes, tels qu'ils sont maintenant :
+    /// s'ils changent, il faudra les accepter de nouveau. Recharge la configuration.
+    pub fn trust_project(&mut self) -> Result<Vec<String>, CommandError> {
+        let programs = self
+            .untrusted
+            .clone()
+            .ok_or_else(|| CommandError::Failed("aucun réglage du projet à accepter".into()))?;
+        let project = self
+            .project
+            .as_ref()
+            .ok_or_else(|| CommandError::Failed("aucun projet ouvert".into()))?
+            .to_string_lossy()
+            .into_owned();
+        let file = self
+            .trusted_projects_file()
+            .ok_or_else(|| CommandError::Failed("dossier des données introuvable".into()))?;
+        let mut table: toml::Table = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| toml::from_str(&t).ok())
+            .unwrap_or_default();
+        table.insert(project, toml::Value::String(programs));
+        let write = || -> io::Result<()> {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let text = toml::to_string(&table).map_err(io::Error::other)?;
+            std::fs::write(&file, text)
+        };
+        write().map_err(|e| CommandError::Failed(format!("{} : {e}", file.display())))?;
+        Ok(self.reload_config())
+    }
+
+    /// Le fichier de configuration a été chargé au moins une fois.
+    pub fn config_loaded(&self) -> bool {
+        self.config_loaded
     }
 
     /// Applique la configuration à un document qui vient d'être créé ou ouvert.
@@ -1188,6 +1280,13 @@ impl Editor {
             ));
         }
         self.project = Some(path);
+        // La configuration du projet s'ajoute à celle de l'utilisateur.
+        if self.config_loaded {
+            for message in self.reload_config() {
+                tracing::warn!("configuration : {message}");
+                self.notify(Level::Warning, format!("configuration : {message}"));
+            }
+        }
         Ok(())
     }
 
