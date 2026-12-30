@@ -437,6 +437,7 @@ impl Editor {
     /// `file open "mon fichier.rs"`. `<commande> --help` renvoie l'aide de la commande.
     /// Une ligne vide ne fait rien.
     pub fn execute(&mut self, line: &str) -> CommandResult {
+        let _span = tracing::trace_span!("commande", ligne = line).entered();
         match parser::parse(&self.commands, line)? {
             Some(parsed) => self.run(&parsed.name, &parsed.args),
             None => Ok(CommandOutput::None),

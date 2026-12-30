@@ -440,6 +440,7 @@ impl App {
             return;
         }
         let start = Instant::now();
+        let _span = tracing::trace_span!("touche").entered();
         // Une couche ouverte (ligne de commande…) reçoit d'abord les touches.
         if self.focus.current() != Element::Editor && self.resolver.pending().is_empty() {
             let text = input::text_to_insert(event.text.as_deref(), self.modifiers);
@@ -1805,6 +1806,7 @@ impl App {
     /// Dessine la fenêtre `id`. Les couches (ligne de commande, palette, notifications) ne sont
     /// dessinées que dans la fenêtre courante.
     fn redraw(&mut self, id: LayoutWindowId) {
+        let _span = tracing::trace_span!("image").entered();
         let current = id == self.current;
         let (Some(gpu), Some(state)) = (&self.gpu, self.windows.get_mut(&id)) else {
             return;
@@ -2028,10 +2030,11 @@ impl App {
             self.toasts.prepare(&mut self.text, &style, above);
             self.toasts.draw(scene.push_layer(), &style, &self.theme);
         }
-        if let Err(error) = state
-            .renderer
-            .render(gpu, &mut self.text, &frame.view, size, &scene)
-        {
+        if let Err(error) = tracing::trace_span!("rendu GPU").in_scope(|| {
+            state
+                .renderer
+                .render(gpu, &mut self.text, &frame.view, size, &scene)
+        }) {
             tracing::error!("{error}");
         }
         if let Some(cursor) = ime_area.filter(|_| current).or_else(|| {
@@ -2045,7 +2048,12 @@ impl App {
             );
         }
         state.window.pre_present_notify();
-        state.surface.present(gpu, frame);
+        tracing::trace_span!("présentation").in_scope(|| state.surface.present(gpu, frame));
+        // Tracy découpe la chronologie en images à chaque présentation.
+        #[cfg(feature = "tracy")]
+        if let Some(client) = tracing_tracy::client::Client::running() {
+            client.frame_mark();
+        }
         state.stamp = Stamp::of(&self.editor, id, self.look);
         if let Some(probe) = self.perf.take() {
             probe.first_frame();
@@ -2284,6 +2292,7 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let _span = tracing::trace_span!("fin du lot d'événements").entered();
         // Terminaux qui attendaient des documents fermés pendant ce lot d'événements.
         self.release_waiting(event_loop);
         // Écrans branchés ou débranchés, puis fenêtres ouvertes ou fermées par les commandes du

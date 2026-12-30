@@ -6,6 +6,8 @@
 //!   tant que tout va bien, et en particulier rien au repos.
 //! - Les logs sont écrits dans le dossier de cache de l'OS (`<cache>/logs/cupride.<date>.log`),
 //!   avec une rotation quotidienne, et recopiés sur la sortie d'erreur.
+//! - Avec la feature `tracy`, les spans sont aussi envoyés au profileur Tracy
+//!   (voir `docs/perf.md#profilage`).
 
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -14,6 +16,7 @@ use directories::ProjectDirs;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::Layer;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -55,11 +58,14 @@ pub(crate) fn init() -> LogGuard {
         Err(error) => (None, None, Some(error)),
     };
 
-    tracing_subscriber::registry()
-        .with(filter)
-        .with(stderr_layer)
-        .with(file_layer)
-        .init();
+    // Le filtre ne porte que sur les journaux : Tracy, lui, reçoit tous les spans. Sans la
+    // feature `tracy`, les spans de profilage (niveau `trace`) restent désactivés par le filtre
+    // et ne coûtent presque rien.
+    let logs = stderr_layer.and_then(file_layer).with_filter(filter);
+    let registry = tracing_subscriber::registry().with(logs);
+    #[cfg(feature = "tracy")]
+    let registry = registry.with(tracing_tracy::TracyLayer::default());
+    registry.init();
 
     // Signalés une fois la journalisation en place, pour qu'ils soient visibles.
     if let Some(error) = filter_error {
