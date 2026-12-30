@@ -129,6 +129,12 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # est restauré tel qu'il était à la fermeture. « cupride --no-restore » démarre sans le restaurer.
 # restore = true
 
+[updates]
+# Vérifier une fois par jour si une nouvelle version est publiée (une requête vers l'API des
+# releases GitHub, sans aucun identifiant ni statistique). La mise à jour elle-même reste à
+# faire : par le gestionnaire de paquets qui a installé CuprIDE, s'il y en a un.
+# check = true
+
 [explorer]
 # Fichiers ignorés (.gitignore, .ignore) : "dim" (affichés en gris), "hide" (masqués) ou
 # "show" (affichés comme les autres). Le dossier .git n'est jamais affiché.
@@ -571,6 +577,20 @@ impl Default for SessionConfig {
     }
 }
 
+/// Section `[updates]` : nouvelles versions de CuprIDE.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct UpdatesConfig {
+    /// Vérifier, au plus une fois par jour, si une nouvelle version est publiée.
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
 /// Affichage des fichiers ignorés dans l'explorateur.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -672,6 +692,8 @@ pub struct Config {
     pub tabs: TabsConfig,
     /// Section `[session]`.
     pub session: SessionConfig,
+    /// Section `[updates]`.
+    pub updates: UpdatesConfig,
     /// Section `[explorer]`.
     pub explorer: ExplorerConfig,
     /// Section `[window]`.
@@ -691,7 +713,7 @@ pub struct Config {
 }
 
 /// Clés connues, pour signaler les fautes de frappe.
-const KNOWN_KEYS: [(&str, &[&str]); 15] = [
+const KNOWN_KEYS: [(&str, &[&str]); 16] = [
     (
         "editor",
         &[
@@ -726,6 +748,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 15] = [
     ("status_bar", &["left", "right"]),
     ("tabs", &["preview"]),
     ("session", &["restore"]),
+    ("updates", &["check"]),
     ("explorer", &["ignored", "panel"]),
     ("window", &["quit_on_last_close", "wayland_placement"]),
     ("lsp", &["enabled", "trace"]),

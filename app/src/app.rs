@@ -212,6 +212,10 @@ pub(crate) struct App {
     last_replacement: String,
     /// Recherche dans le projet, en arrière-plan.
     project_search: ProjectWorker,
+    /// Vérification d'une nouvelle version.
+    updates: crate::updates::UpdateCheck,
+    /// La vérification en cours a été demandée (`update check`) : son résultat est toujours dit.
+    updates_forced: bool,
     /// Statut Git en arrière-plan.
     git: GitWorker,
     /// Génération Git déjà affichée.
@@ -361,6 +365,8 @@ impl App {
             search_jump: false,
             last_replacement: String::new(),
             project_search: ProjectWorker::default(),
+            updates: crate::updates::UpdateCheck::default(),
+            updates_forced: false,
             git: GitWorker::default(),
             git_shown: 0,
             last_backup: Instant::now(),
@@ -744,6 +750,44 @@ impl App {
             self.plugin_git_changed();
             self.redraw_all();
         }
+    }
+
+    /// Cherche une nouvelle version en arrière-plan : au plus une fois par jour, ou tout de suite
+    /// avec `force` (`update check`).
+    pub(crate) fn check_updates(&mut self, force: bool) {
+        let proxy = self.proxy.clone();
+        self.updates_forced = force;
+        self.updates.start(self.editor.data_dir(), force, move || {
+            let _ = proxy.send_event(AppEvent::Updates);
+        });
+    }
+
+    /// Résultat de la recherche d'une nouvelle version.
+    fn updates_done(&mut self) {
+        let Some(result) = self.updates.take() else {
+            return;
+        };
+        let forced = std::mem::take(&mut self.updates_forced);
+        match result {
+            Ok(Some(message)) => {
+                tracing::info!("{message}");
+                self.editor.notify(Level::Info, message);
+            }
+            Ok(None) if forced => {
+                self.editor.notify(
+                    Level::Info,
+                    format!("CuprIDE {} est à jour", env!("CARGO_PKG_VERSION")),
+                );
+            }
+            Ok(None) => {}
+            // Automatique : hors ligne, rien à signaler ; demandée : l'erreur est dite.
+            Err(error) if forced => {
+                self.editor
+                    .notify(Level::Warning, format!("nouvelle version : {error}"));
+            }
+            Err(error) => tracing::debug!("nouvelle version : {error}"),
+        }
+        self.after_any_command(Instant::now());
     }
 
     /// Le statut Git calculé en arrière-plan est arrivé.
@@ -1978,6 +2022,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Terminal => self.poll_terminals(),
             AppEvent::Packages => self.packages_done(),
             AppEvent::Git => self.git_done(),
+            AppEvent::Updates => self.updates_done(),
             AppEvent::SyntaxParsed => {
                 if self.editor.poll_syntax() {
                     self.redraw_all();

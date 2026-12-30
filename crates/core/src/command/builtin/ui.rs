@@ -6,6 +6,16 @@ use crate::command::{CommandDef, CommandError, CommandOutput, CommandRegistry};
 use crate::ui_request::UiRequest;
 
 pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandError> {
+    registry.register(CommandDef::new(
+        "update",
+        "check",
+        "Vérifie tout de suite si une nouvelle version de CuprIDE est publiée (même avec [updates] check = false)",
+        |editor, _| {
+            editor.request_ui(UiRequest::CheckUpdates);
+            Ok(CommandOutput::message("recherche d'une nouvelle version…"))
+        },
+    ))?;
+
     registry.register(
         CommandDef::new(
             "ui",

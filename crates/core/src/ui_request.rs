@@ -55,6 +55,8 @@ pub enum UiRequest {
         /// Numéro de l'écran.
         monitor: usize,
     },
+    /// Vérifier tout de suite si une nouvelle version de CuprIDE est publiée.
+    CheckUpdates,
 }
 
 /// Action sur un terminal, faite par l'interface qui tient son processus.
