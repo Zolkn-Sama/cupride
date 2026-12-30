@@ -42,6 +42,8 @@ pub(crate) enum AppEvent {
     Terminal,
     /// Une opération sur les paquets est terminée.
     Packages,
+    /// Le statut Git calculé en arrière-plan est prêt.
+    Git,
 }
 
 /// Ce que le thread d'indexation envoie.

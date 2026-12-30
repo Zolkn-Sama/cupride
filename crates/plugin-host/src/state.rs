@@ -204,6 +204,8 @@ pub(crate) struct HostState {
     pub(crate) watches: Vec<PathBuf>,
     /// Paquets du registre.
     pub(crate) packages: Arc<Vec<PackageInfo>>,
+    /// Statut Git du projet.
+    pub(crate) git: Option<Arc<cupride_git::Snapshot>>,
 }
 
 /// Limite la mémoire d'un plugin et compte celle qu'il utilise.
@@ -603,6 +605,17 @@ impl ui::Host for HostState {
     }
 }
 
+fn git_status(status: cupride_git::FileStatus) -> files::GitStatus {
+    use cupride_git::FileStatus as S;
+    match status {
+        S::Untracked => files::GitStatus::Untracked,
+        S::Added => files::GitStatus::Added,
+        S::Modified => files::GitStatus::Modified,
+        S::Deleted => files::GitStatus::Deleted,
+        S::Conflicted => files::GitStatus::Conflicted,
+    }
+}
+
 impl files::Host for HostState {
     fn read(&mut self, path: String) -> Result<String, Error> {
         let path = self.file(&path, false)?;
@@ -637,10 +650,22 @@ impl files::Host for HostState {
         let mut entries: Vec<files::Entry> = std::fs::read_dir(&path)
             .map_err(|e| Error::Failed(e.to_string()))?
             .filter_map(Result::ok)
-            .map(|entry| files::Entry {
-                name: entry.file_name().to_string_lossy().into_owned(),
-                directory: entry.file_type().is_ok_and(|t| t.is_dir()),
-                ignored: !kept.contains(&entry.path()),
+            .map(|entry| {
+                let directory = entry.file_type().is_ok_and(|t| t.is_dir());
+                let path = entry.path();
+                let git = self.git.as_deref().and_then(|snapshot| {
+                    if directory {
+                        snapshot.directory_status(&path)
+                    } else {
+                        snapshot.status(&path)
+                    }
+                });
+                files::Entry {
+                    name: entry.file_name().to_string_lossy().into_owned(),
+                    directory,
+                    ignored: !kept.contains(&path),
+                    git: git.map(git_status),
+                }
             })
             .collect();
         entries.sort_by(|a, b| {

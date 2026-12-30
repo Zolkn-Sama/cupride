@@ -5,6 +5,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+
+use cupride_git::{FileStatus, Head, Snapshot};
 
 use cupride_plugin_host::{
     Effect, Limits, PanelLine, PathVars, PluginEvent, PluginHost, Role, Trigger,
@@ -216,4 +219,33 @@ fn explorateur_de_bout_en_bout() {
     host.dispatch(&PluginEvent::FilesChanged(vec![project.clone()]));
     let shown: Vec<String> = content(&host.take_effects()).iter().map(text).collect();
     assert!(!shown.iter().any(|l| l.contains("target")), "{shown:?}");
+
+    // État Git : couleur et lettre, dossier marqué d'après son contenu.
+    let files = [
+        (PathBuf::from("src").join("main.rs"), FileStatus::Modified),
+        (PathBuf::from("README.md"), FileStatus::Untracked),
+    ];
+    host.set_git(Some(Arc::new(Snapshot::new(
+        project.clone(),
+        Head::Branch("main".into()),
+        files.into_iter().collect(),
+    ))));
+    host.dispatch(&PluginEvent::GitChanged);
+    let lines = content(&host.take_effects());
+    let line = |name: &str| {
+        lines
+            .iter()
+            .find(|l| text(l).contains(name))
+            .unwrap_or_else(|| panic!("{name} absent"))
+            .clone()
+    };
+    let readme = line("README.md");
+    assert!(text(&readme).ends_with("README.md U"), "{}", text(&readme));
+    assert_eq!(readme.spans.last().unwrap().color, Some(Role::Info));
+    assert!(text(&line("main.rs")).ends_with(" M"));
+    assert!(text(&line("src")).ends_with(" M"), "{}", text(&line("src")));
+    assert!(
+        !text(&line("lib.rs")).ends_with(" M"),
+        "inchangé : sans lettre"
+    );
 }

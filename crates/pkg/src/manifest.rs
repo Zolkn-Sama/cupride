@@ -281,7 +281,7 @@ impl PackageManifest {
             (None, Kind::Plugin) => {
                 return Err(error(
                     "package.api",
-                    "obligatoire pour un plugin (version de l'API des plugins, par exemple 0.1.0)",
+                    "obligatoire pour un plugin (version de l'API des plugins, par exemple 0.2.0)",
                 ));
             }
             (None, _) => None,
@@ -553,7 +553,7 @@ kind = "plugin"
 description = "Dit bonjour"
 authors = ["Ada <ada@exemple.org>"]
 license = "MIT"
-api = "0.1.0"
+api = "0.2.0"
 keywords = ["exemple"]
 
 [dependencies]
@@ -580,7 +580,7 @@ description = "Dit bonjour"
         let plugin: toml::Table = toml::from_str(&manifest.plugin_toml().unwrap()).unwrap();
         assert_eq!(plugin["name"].as_str(), Some("bonjour"));
         assert_eq!(plugin["version"].as_str(), Some("1.2.0"));
-        assert_eq!(plugin["api"].as_str(), Some("0.1.0"));
+        assert_eq!(plugin["api"].as_str(), Some("0.2.0"));
         assert!(plugin["permissions"]["commands"].as_bool().unwrap());
         assert_eq!(manifest.permissions(), ["commands"]);
     }

@@ -15,7 +15,7 @@ authors = ["Ada <ada@exemple.org>"]
 license = "MIT OR Apache-2.0"    # identifiant SPDX
 category = "langages"            # par défaut : outils, langages, thèmes ou raccourcis
 keywords = ["jvm"]
-api = "0.1.0"                    # plugins seulement : version de l'API des plugins
+api = "0.2.0"                    # plugins seulement : version de l'API des plugins
 
 [dependencies]                   # nom = versions acceptées (semver)
 jvm-commun = "^1.2"

@@ -5,6 +5,7 @@ mod cli;
 mod clipboard;
 mod close;
 mod file_index;
+mod git_worker;
 mod input;
 mod latency;
 mod logging;

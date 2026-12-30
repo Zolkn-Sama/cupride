@@ -17,7 +17,7 @@ pub const WIT: &str = include_str!("../wit/cupride.wit");
 pub const PACKAGE: &str = "cupride:plugin";
 
 /// Version de l'API fournie par cet hôte.
-pub const API_VERSION: ApiVersion = ApiVersion::new(0, 1, 0);
+pub const API_VERSION: ApiVersion = ApiVersion::new(0, 2, 0);
 
 /// Version de l'API : `majeure.mineure.correctif`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

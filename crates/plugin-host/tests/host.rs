@@ -24,7 +24,7 @@ fn plugin_actif_notification_et_commande() {
         ..Guest::default()
     });
     let name = host
-        .load_bytes(manifest("bonjour", "0.1.0"), &bytes)
+        .load_bytes(manifest("bonjour", "0.2.0"), &bytes)
         .unwrap();
     assert_eq!(host.state(&name), Some(&PluginState::Active));
     assert_eq!(
@@ -69,15 +69,15 @@ fn version_d_api_incompatible_refusee() {
 fn composant_invalide_refuse() {
     let mut host = host();
     let error = host
-        .load_bytes(manifest("casse", "0.1.0"), b"pas un composant")
+        .load_bytes(manifest("casse", "0.2.0"), b"pas un composant")
         .unwrap_err();
     assert!(matches!(error, LoadError::Component { .. }), "{error}");
     // Un plugin de même nom ne peut pas être chargé deux fois.
     let bytes = component(&Guest::default());
-    host.load_bytes(manifest("double", "0.1.0"), &bytes)
+    host.load_bytes(manifest("double", "0.2.0"), &bytes)
         .unwrap();
     assert!(matches!(
-        host.load_bytes(manifest("double", "0.1.0"), &bytes),
+        host.load_bytes(manifest("double", "0.2.0"), &bytes),
         Err(LoadError::Duplicate(_))
     ));
 }
@@ -89,7 +89,7 @@ fn plugin_plante_desactive() {
         run_command: "unreachable",
         ..Guest::default()
     });
-    host.load_bytes(manifest("fragile", "0.1.0"), &bytes)
+    host.load_bytes(manifest("fragile", "0.2.0"), &bytes)
         .unwrap();
     let error = host.run_command("fragile", "x", &[]).unwrap_err();
     assert!(
@@ -118,7 +118,7 @@ fn plugin_bloque_interrompu() {
         run_command: "(loop $sans-fin (br $sans-fin)) i32.const 16",
         ..Guest::default()
     });
-    host.load_bytes(manifest("bloque", "0.1.0"), &bytes)
+    host.load_bytes(manifest("bloque", "0.2.0"), &bytes)
         .unwrap();
     let start = Instant::now();
     let error = host.run_command("bloque", "x", &[]).unwrap_err();
@@ -131,7 +131,7 @@ fn plugin_bloque_interrompu() {
         "{error}"
     );
     // L'hôte continue : un autre plugin fonctionne.
-    host.load_bytes(manifest("sain", "0.1.0"), &component(&Guest::default()))
+    host.load_bytes(manifest("sain", "0.2.0"), &component(&Guest::default()))
         .unwrap();
     assert_eq!(host.run_command("sain", "x", &[]), Ok(None));
 }
@@ -143,7 +143,7 @@ fn activation_bloquee_desactive_le_plugin() {
         activate: "(loop $l (br $l)) i32.const 16",
         ..Guest::default()
     });
-    host.load_bytes(manifest("lent", "0.1.0"), &bytes).unwrap();
+    host.load_bytes(manifest("lent", "0.2.0"), &bytes).unwrap();
     assert!(matches!(host.state("lent"), Some(PluginState::Disabled(r)) if r.contains("bloqué")));
 }
 
@@ -155,7 +155,7 @@ fn memoire_limitee() {
         run_command: "i32.const 256 memory.grow drop i32.const 16",
         ..Guest::default()
     });
-    host.load_bytes(manifest("gourmand", "0.1.0"), &bytes)
+    host.load_bytes(manifest("gourmand", "0.2.0"), &bytes)
         .unwrap();
     let error = host.run_command("gourmand", "x", &[]).unwrap_err();
     assert!(matches!(error, CallError::Disabled { .. }), "{error}");
@@ -171,7 +171,7 @@ fn acces_sans_permission_refuse() {
     // clipboard.write-text("x") ; si refusé (err), notification « refusé ».
     let bytes = component(&Guest {
         imports: &format!(
-            "{NOTIFY} (import \"cm32p2|cupride:plugin/clipboard@0.1\" \"write-text\" (func $write (param i32 i32 i32)))"
+            "{NOTIFY} (import \"cm32p2|cupride:plugin/clipboard@0.2\" \"write-text\" (func $write (param i32 i32 i32)))"
         ),
         run_command: "i32.const 1024 i32.const 1 i32.const 64 call $write
                       (if (i32.load8_u (i32.const 64))
@@ -180,7 +180,7 @@ fn acces_sans_permission_refuse() {
         data: r#"(data (i32.const 1024) "x") (data (i32.const 1032) "refusé")"#,
         ..Guest::default()
     });
-    host.load_bytes(manifest("curieux", "0.1.0"), &bytes)
+    host.load_bytes(manifest("curieux", "0.2.0"), &bytes)
         .unwrap();
     host.take_effects();
     assert_eq!(host.run_command("curieux", "x", &[]), Ok(None));
@@ -201,7 +201,7 @@ fn panneaux_ouverts_seulement() {
     // À l'ouverture : titre du panneau ouvert, puis tentative sur le panneau 9 (pas à lui).
     let bytes = component(&Guest {
         imports: &format!(
-            "{NOTIFY} (import \"cm32p2|cupride:plugin/panels@0.1\" \"set-title\" (func $title (param i64 i32 i32 i32)))"
+            "{NOTIFY} (import \"cm32p2|cupride:plugin/panels@0.2\" \"set-title\" (func $title (param i64 i32 i32 i32)))"
         ),
         panel_opened: "(call $title (local.get 0) (i32.const 1024) (i32.const 7) (i32.const 64))
                        (call $title (i64.const 9) (i32.const 1024) (i32.const 7) (i32.const 64))
@@ -210,7 +210,7 @@ fn panneaux_ouverts_seulement() {
         data: r#"(data (i32.const 1024) "Aperçu") (data (i32.const 1040) "refuse")"#,
         ..Guest::default()
     });
-    host.load_bytes(manifest("vue", "0.1.0"), &bytes).unwrap();
+    host.load_bytes(manifest("vue", "0.2.0"), &bytes).unwrap();
     host.take_effects();
     host.panel_opened("vue", 5, "apercu").unwrap();
     assert_eq!(
@@ -238,7 +238,7 @@ fn desactiver_reactiver_et_mesures() {
         activate: "i32.const 2 memory.grow drop i32.const 16",
         ..Guest::default()
     });
-    host.load_bytes(manifest("mesure", "0.1.0"), &bytes)
+    host.load_bytes(manifest("mesure", "0.2.0"), &bytes)
         .unwrap();
     assert!(
         host.memory("mesure") >= 3 << 16,

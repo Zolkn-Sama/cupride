@@ -7,7 +7,7 @@ authors = ["CuprIDE"]
 license = "MIT OR Apache-2.0"
 category = "outils"
 keywords = ["paquets", "découverte"]
-api = "0.1.0"
+api = "0.2.0"
 
 [plugin]
 component = "plugin.wasm"
