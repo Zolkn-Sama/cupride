@@ -138,7 +138,7 @@ ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-pro
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 # Git en Rust pur : statut, contenu à HEAD (sans lancer le programme `git`)
-gix = { version = "0.91.0", default-features = false, features = ["status", "parallel", "sha1", "index"] }
+gix = { version = "0.91.0", default-features = false, features = ["status", "parallel", "sha1", "index", "blame"] }
 # Permissions des fichiers écrits dans .git (index), le type attendu par gix
 gix-fs = "1.0.0"
 

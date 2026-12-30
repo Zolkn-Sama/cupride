@@ -178,7 +178,7 @@ impl Repository {
             .map_err(|e| Error::Repository(e.to_string()))
     }
 
-    fn relative_or_error(&self, path: &Path) -> Result<String, Error> {
+    pub(crate) fn relative_or_error(&self, path: &Path) -> Result<String, Error> {
         self.relative(path)
             .ok_or_else(|| Error::Repository(format!("{} est hors du dépôt", path.display())))
     }
