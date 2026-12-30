@@ -1,0 +1,6 @@
+# Manifeste winget (version), rendu par packaging/render.sh.
+PackageIdentifier: Zolkn-Sama.CuprIDE
+PackageVersion: @VERSION@
+DefaultLocale: fr-FR
+ManifestType: version
+ManifestVersion: 1.6.0

@@ -1,7 +1,8 @@
 name: Release
 
 # Binaires de CuprIDE pour Windows, macOS (Intel et Apple Silicon) et Linux (x86_64 et
-# aarch64), avec leurs empreintes SHA-256.
+# aarch64), avec leurs empreintes SHA-256, et paquets par OS : AppImage (Linux), image disque
+# (macOS), installateur (Windows), manifestes AUR, Homebrew et winget (docs/distribution.md).
 #
 # - Tag `vX.Y.Z` (égal à la version du Cargo.toml) : binaires construits, puis publiés dans une
 #   release GitHub.
@@ -13,7 +14,7 @@ on:
     tags: ["v*.*.*"]
     # Branche : construction seulement, quand ce fichier change.
     branches: ["**"]
-    paths: [".github/workflows/release.yml"]
+    paths: [".github/workflows/release.yml", "packaging/**"]
   workflow_dispatch:
 
 env:
@@ -36,6 +37,17 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Signature (docs/distribution.md#signature) : secrets du dépôt, absents des forks et tant
+    # qu'aucun certificat n'est configuré ; les binaires sont alors produits sans signature.
+    env:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+      MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+      MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -56,6 +68,25 @@ jobs:
       # retirés.
       - name: Compilation
         run: cargo build --release --locked --target ${{ matrix.target }} -p cupride-app
+      # Binaire signé avant d'être archivé : l'archive, l'image disque et l'installateur
+      # contiennent le même exécutable signé.
+      - name: Signature (macOS)
+        if: contains(matrix.target, 'apple') && env.MACOS_CERTIFICATE != ''
+        run: |
+          packaging/macos/sign.sh keychain
+          packaging/macos/sign.sh binary "target/${{ matrix.target }}/release/cupride"
+          packaging/macos/sign.sh notarize "target/${{ matrix.target }}/release/cupride"
+      - name: Signature (Windows)
+        if: contains(matrix.target, 'windows') && env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          packaging/windows/sign.ps1 import
+          packaging/windows/sign.ps1 sign "target/${{ matrix.target }}/release/cupride.exe"
+      - name: Sans signature
+        if: >-
+          (contains(matrix.target, 'apple') && env.MACOS_CERTIFICATE == '') ||
+          (contains(matrix.target, 'windows') && env.WINDOWS_CERTIFICATE == '')
+        run: echo "::warning::certificat absent, binaires ${{ matrix.target }} non signés"
       - name: Archive et empreinte
         id: archive
         run: |
@@ -80,17 +111,91 @@ jobs:
           fi
           cat "$archive.sha256"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "dir=dist/$name" >> "$GITHUB_OUTPUT"
+      # Paquet propre à l'OS, à côté de l'archive.
+      - name: AppImage
+        if: contains(matrix.target, 'linux')
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq desktop-file-utils librsvg2-bin
+          packaging/linux/appimage.sh "${{ steps.archive.outputs.dir }}/cupride" \
+            "${{ steps.version.outputs.version }}" "${{ matrix.target }}" packages
+      - name: Image disque
+        if: contains(matrix.target, 'apple')
+        run: |
+          packaging/macos/bundle.sh "${{ steps.archive.outputs.dir }}/cupride" \
+            "${{ steps.version.outputs.version }}" "${{ matrix.target }}" packages
+      - name: Installateur
+        if: contains(matrix.target, 'windows')
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          $sign = @()
+          if ($env:WINDOWS_CERT_THUMBPRINT) {
+            # Inno Setup signe l'installateur et le programme de désinstallation.
+            $cmd = "`$q$env:SIGNTOOL`$q sign /sha1 $env:WINDOWS_CERT_THUMBPRINT /fd sha256 " +
+              "/tr http://timestamp.digicert.com /td sha256 /d CuprIDE `$f"
+            $sign = @("/DSign", "/Scupride=$cmd")
+          }
+          & $iscc /Qp "/DVersion=${{ steps.version.outputs.version }}" `
+            "/DSourceDir=${{ github.workspace }}\${{ steps.archive.outputs.dir }}" `
+            "/DOutputDir=${{ github.workspace }}\packages" @sign packaging\windows\cupride.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Paquets rangés à côté de l'archive : l'artefact a une seule racine, et ses fichiers
+      # arrivent à plat dans la release.
+      - name: Empreintes des paquets
+        run: |
+          cd packages
+          for f in *; do
+            if command -v sha256sum > /dev/null; then
+              sha256sum "$f" > "$f.sha256"
+            else
+              shasum -a 256 "$f" > "$f.sha256"
+            fi
+            cat "$f.sha256"
+            mv "$f" "$f.sha256" ../dist/
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: cupride-${{ matrix.target }}
           path: |
-            dist/${{ steps.archive.outputs.archive }}
-            dist/${{ steps.archive.outputs.archive }}.sha256
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.sha256
+          if-no-files-found: error
+
+  # Manifestes des gestionnaires de paquets, rendus avec les empreintes réelles : la vérification
+  # tourne à chaque construction, la publication seulement au tag.
+  manifests:
+    name: Manifestes AUR, Homebrew et winget
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Rendu
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          cat dist/*.sha256 > SHA256SUMS
+          packaging/render.sh "$version" SHA256SUMS manifests
+          tar -czf "cupride-$version-manifests.tar.gz" -C manifests .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cupride-manifests
+          path: cupride-*-manifests.tar.gz
           if-no-files-found: error
 
   publish:
     name: Release GitHub
-    needs: build
+    needs: [build, manifests]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -113,4 +218,4 @@ jobs:
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "CuprIDE ${TAG#v}" \
-            --notes "Binaires de CuprIDE ${TAG#v} pour Windows, macOS (Intel et Apple Silicon) et Linux (x86_64 et aarch64). Vérifier une archive : \`sha256sum -c SHA256SUMS --ignore-missing\`."
+            --notes "Binaires de CuprIDE ${TAG#v} pour Windows, macOS (Intel et Apple Silicon) et Linux (x86_64 et aarch64) : archives, AppImage, images disque et installateur. Les manifestes AUR, Homebrew et winget sont dans l'archive des manifestes. Vérifier une archive : \`sha256sum -c SHA256SUMS --ignore-missing\`."

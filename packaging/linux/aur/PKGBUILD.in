@@ -1,0 +1,35 @@
+# Paquet AUR « cupride-bin » : binaire de la release GitHub, rendu par packaging/render.sh.
+pkgname=cupride-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="IDE léger, rapide et entièrement personnalisable"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Zolkn-Sama/cupride"
+license=('MIT' 'Apache-2.0')
+depends=('libxkbcommon' 'fontconfig' 'gcc-libs' 'glibc')
+optdepends=('wayland: session Wayland'
+            'libx11: session X11'
+            'libxcursor: session X11'
+            'libxrandr: session X11'
+            'libxi: session X11'
+            'git: intégration Git')
+provides=('cupride')
+conflicts=('cupride')
+source=("cupride.desktop::https://raw.githubusercontent.com/Zolkn-Sama/cupride/v${pkgver}/packaging/linux/cupride.desktop"
+        "cupride.svg::https://raw.githubusercontent.com/Zolkn-Sama/cupride/v${pkgver}/packaging/cupride.svg")
+source_x86_64=("https://github.com/Zolkn-Sama/cupride/releases/download/v${pkgver}/cupride-${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("https://github.com/Zolkn-Sama/cupride/releases/download/v${pkgver}/cupride-${pkgver}-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums=('@SHA256_DESKTOP@'
+            '@SHA256_ICON@')
+sha256sums_x86_64=('@SHA256_LINUX_X86_64@')
+sha256sums_aarch64=('@SHA256_LINUX_AARCH64@')
+
+package() {
+  local dir="cupride-${pkgver}-${CARCH}-unknown-linux-gnu"
+  # /usr/bin est dans le PATH : la commande `cupride` est disponible directement.
+  install -Dm755 "${dir}/cupride" "${pkgdir}/usr/bin/cupride"
+  install -Dm644 cupride.desktop "${pkgdir}/usr/share/applications/cupride.desktop"
+  install -Dm644 cupride.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/cupride.svg"
+  install -Dm644 "${dir}/LICENSE-MIT" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
+  install -Dm644 "${dir}/LICENSE-APACHE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-APACHE"
+}

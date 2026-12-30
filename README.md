@@ -47,28 +47,30 @@ Hors périmètre : aucun moteur web embarqué (ni Electron, ni webview), aucun l
 
 ## Installation
 
-Chaque version publiée a ses binaires dans les
-[releases GitHub](https://github.com/Zolkn-Sama/cupride/releases), avec leurs empreintes :
+Chaque version publiée est dans les
+[releases GitHub](https://github.com/Zolkn-Sama/cupride/releases), avec ses empreintes
+(`SHA256SUMS`) :
 
-| Système | Archive |
+| Système | Installation |
 |---|---|
-| Windows (x86_64) | `cupride-X.Y.Z-x86_64-pc-windows-msvc.zip` |
-| macOS Apple Silicon | `cupride-X.Y.Z-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `cupride-X.Y.Z-x86_64-apple-darwin.tar.gz` |
-| Linux x86_64 | `cupride-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux aarch64 | `cupride-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz` |
+| Arch Linux | `paru -S cupride-bin` (AUR) |
+| Linux | `cupride-X.Y.Z-<cible>.AppImage`, ou l'archive `.tar.gz` |
+| macOS | `brew install --cask cupride`, ou l'image disque `cupride-X.Y.Z-<cible>.dmg` |
+| Windows | `winget install Zolkn-Sama.CuprIDE`, ou l'installateur `…-setup.exe` |
+
+Les gestionnaires de paquets et l'installateur Windows ajoutent la commande `cupride` au PATH.
+Le détail (archives brutes, PATH selon l'installation, choix de l'AppImage, publication des
+manifestes) est dans [`docs/distribution.md`](docs/distribution.md).
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing     # macOS : shasum -a 256 -c SHA256SUMS --ignore-missing
-tar -xzf cupride-X.Y.Z-<cible>.tar.gz
-./cupride-X.Y.Z-<cible>/cupride
 ```
 
-L'archive contient le binaire `cupride`, les licences et ce README. Sous Linux, il faut les
-bibliothèques de fenêtrage et de polices du système (`libxkbcommon`, Wayland ou X11,
-`fontconfig`), présentes sur un bureau habituel. Les binaires ne sont pas encore signés (DIST-04) :
-macOS les bloque au premier lancement (clic droit → Ouvrir, ou
-`xattr -d com.apple.quarantine cupride`), Windows SmartScreen demande une confirmation.
+Sous Linux, il faut les bibliothèques de fenêtrage et de polices du système (`libxkbcommon`,
+Wayland ou X11, `fontconfig`), présentes sur un bureau habituel. Les binaires macOS sont signés
+et notarisés, ceux de Windows signés, dès que les certificats sont configurés dans la CI (voir
+[signature](docs/distribution.md#signature)) ; un binaire non signé est bloqué par macOS au
+premier lancement (clic droit → Ouvrir) et SmartScreen demande une confirmation.
 
 ## Prérequis
 
@@ -195,6 +197,8 @@ text layout
 | `crates/plugin-api/` | `cupride-plugin-api` | API des plugins : interfaces WIT versionnées, règles de compatibilité |
 | `docs/commands.md` | | Référence des commandes |
 | `docs/plugins.md` | | API des plugins et règles de compatibilité |
+| `docs/distribution.md` | | Paquets par OS, publication dans les gestionnaires de paquets |
+| `packaging/` | | Modèles et scripts des paquets (AppImage, AUR, image disque, Homebrew, installateur, winget) |
 
 Les autres crates (`syntax`, `lsp`, `terminal`, `ipc`, `plugin-api`, `plugin-host`, `pkg`) sont ajoutées à leur phase.
 
