@@ -143,6 +143,8 @@ jobs:
             "/DSourceDir=${{ github.workspace }}\${{ steps.archive.outputs.dir }}" `
             "/DOutputDir=${{ github.workspace }}\packages" @sign packaging\windows\cupride.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Paquets rangés à côté de l'archive : l'artefact a une seule racine, et ses fichiers
+      # arrivent à plat dans la release.
       - name: Empreintes des paquets
         run: |
           cd packages
@@ -153,14 +155,18 @@ jobs:
               shasum -a 256 "$f" > "$f.sha256"
             fi
             cat "$f.sha256"
+            mv "$f" "$f.sha256" ../dist/
           done
       - uses: actions/upload-artifact@v4
         with:
           name: cupride-${{ matrix.target }}
           path: |
-            dist/${{ steps.archive.outputs.archive }}
-            dist/${{ steps.archive.outputs.archive }}.sha256
-            packages/*
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.sha256
           if-no-files-found: error
 
   # Manifestes des gestionnaires de paquets, rendus avec les empreintes réelles : la vérification
