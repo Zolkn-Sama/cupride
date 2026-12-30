@@ -71,6 +71,8 @@ pub struct Editor {
     pub(crate) plugin_status: BTreeMap<String, String>,
     config: Config,
     config_path: Option<PathBuf>,
+    /// Le fichier de configuration a déjà été lu : un fichier invalide ne remplace plus rien.
+    config_loaded: bool,
     /// Dossier des données (sessions, layouts, historique des commandes).
     data_dir: Option<PathBuf>,
     /// Dossier des layouts nommés (un sous-dossier par projet).
@@ -206,6 +208,7 @@ impl Editor {
             plugin_status: BTreeMap::new(),
             config: Config::default(),
             config_path: None,
+            config_loaded: false,
             data_dir: None,
             layouts_dir: None,
             events: EventBus::new(),
@@ -1009,6 +1012,14 @@ impl Editor {
             return vec!["dossier de configuration introuvable : valeurs par défaut".to_owned()];
         };
         let loaded = config::load(&path);
+        let first = !std::mem::replace(&mut self.config_loaded, true);
+        // Fichier invalide après un premier chargement (rechargement à chaud, `config reload`) :
+        // rien ne change ; au démarrage, les valeurs par défaut.
+        if let Some(error) = &loaded.error
+            && !first
+        {
+            return vec![error.kept()];
+        }
         let mut messages: Vec<String> = loaded.error.iter().map(ToString::to_string).collect();
         messages.extend(loaded.warnings);
         messages.extend(
@@ -1017,6 +1028,11 @@ impl Editor {
                 .map(ToString::to_string),
         );
         messages
+    }
+
+    /// Le fichier de configuration a été chargé au moins une fois.
+    pub fn config_loaded(&self) -> bool {
+        self.config_loaded
     }
 
     /// Applique la configuration à un document qui vient d'être créé ou ouvert.

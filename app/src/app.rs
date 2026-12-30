@@ -643,6 +643,30 @@ impl App {
         self.request_redraw();
     }
 
+    /// Le fichier de configuration a changé sur le disque : il est relu et appliqué. Invalide,
+    /// il ne remplace rien : l'erreur est signalée et la configuration en place reste.
+    fn config_files_changed(&mut self, changed: &[std::path::PathBuf]) {
+        let Some(config) = self.editor.config_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        if !changed.iter().any(|path| same_file(path, &config)) {
+            return;
+        }
+        let messages = self.editor.reload_config();
+        let (level, message) = match messages.as_slice() {
+            [] => (Level::Info, "configuration rechargée".to_owned()),
+            [only] if only.ends_with("configuration précédente conservée") => {
+                (Level::Error, format!("configuration : {only}"))
+            }
+            _ => (
+                Level::Warning,
+                format!("configuration rechargée : {}", messages.join(" ; ")),
+            ),
+        };
+        tracing::info!("{message}");
+        self.editor.notify(level, message);
+    }
+
     /// Applique les réglages d'affichage de la configuration (après `config reload`).
     fn sync_config(&mut self) {
         let status = &self.editor.config().status_bar;
@@ -1876,6 +1900,7 @@ impl ApplicationHandler<AppEvent> for App {
                     return;
                 }
                 self.plugin_files_changed(&changed);
+                self.config_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 self.after_any_command(Instant::now());
@@ -2047,6 +2072,12 @@ impl ApplicationHandler<AppEvent> for App {
                 .filter_map(|(_, d)| d.path()?.parent().map(std::path::Path::to_path_buf))
                 .filter(|dir| dir.is_dir()),
         );
+        // Dossier de la configuration : rechargée à chaud quand le fichier change.
+        if let Some(dir) = self.editor.config_path().and_then(std::path::Path::parent)
+            && dir.is_dir()
+        {
+            watched.insert(dir.to_path_buf());
+        }
         // Plugins en développement ([plugins] paths) : rechargés à chaud.
         watched.extend(self.plugin_watched_dirs());
         self.disk.sync(watched);
@@ -2116,5 +2147,35 @@ impl ApplicationHandler<AppEvent> for App {
         self.windows.clear();
         self.os_windows.clear();
         self.gpu = None;
+    }
+}
+
+/// `path`, signalé par la surveillance du disque, désigne le fichier `file` : chemins comparés
+/// une fois résolus (liens, `/private` de macOS), le fichier pouvant avoir été remplacé.
+fn same_file(path: &std::path::Path, file: &std::path::Path) -> bool {
+    if path == file {
+        return true;
+    }
+    let resolve = |p: &std::path::Path| {
+        let name = p.file_name()?;
+        Some(p.parent()?.canonicalize().ok()?.join(name))
+    };
+    resolve(path).is_some_and(|p| Some(p) == resolve(file))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn meme_fichier_malgre_les_liens() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        let resolved = dir.path().canonicalize().unwrap().join("config.toml");
+        assert!(super::same_file(&resolved, &file));
+        assert!(super::same_file(&file, &file));
+        assert!(!super::same_file(&dir.path().join("autre.toml"), &file));
+        // Fichier supprimé puis recréé (enregistrement atomique) : même chemin.
+        std::fs::remove_file(&file).unwrap();
+        assert!(super::same_file(&resolved, &file));
     }
 }

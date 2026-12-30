@@ -138,6 +138,32 @@ mod tests {
     }
 
     #[test]
+    fn erreur_au_rechargement_ancienne_configuration_gardee() {
+        let (mut editor, dir) = editor_with_config(Some("[editor]\nindent_width = 2\n"));
+        editor.execute("config reload").unwrap();
+        let applied = editor.config().clone();
+        assert_ne!(applied, crate::config::Config::default());
+        fs::write(dir.path().join("cupride/config.toml"), "[editor\n").unwrap();
+        let CommandOutput::Message(message) = editor.execute("config reload").unwrap() else {
+            panic!("message attendu");
+        };
+        assert!(message.contains("config.toml:1:"), "{message}");
+        assert!(
+            message.ends_with("configuration précédente conservée"),
+            "{message}"
+        );
+        assert_eq!(editor.config(), &applied, "rien n'a changé");
+        // Corrigé : appliqué.
+        fs::write(
+            dir.path().join("cupride/config.toml"),
+            "[editor]\nindent_width = 8\n",
+        )
+        .unwrap();
+        editor.execute("config reload").unwrap();
+        assert_ne!(editor.config(), &applied);
+    }
+
+    #[test]
     fn raccourci_invalide_signale() {
         let (mut editor, _dir) =
             editor_with_config(Some("[keys]\n\"ctrl+banane\" = \"file save\"\n"));
