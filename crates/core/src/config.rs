@@ -188,6 +188,8 @@ pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# Configuration de CuprIDE.
 # Suggérer, à l'ouverture d'un projet, les paquets de langage de ses fichiers (jamais installés
 # sans vous).
 # suggestions = true
+# Paquets installés mais désactivés (pas chargés), par exemple dans un profil.
+# disabled = []
 
 # [languages.Makefile]
 # Réglages par langage (nom affiché dans la barre d'état), prioritaires sur [editor].
@@ -462,6 +464,9 @@ pub struct PackagesConfig {
     /// Suggérer les paquets de langage des fichiers du projet (jamais installés sans
     /// l'utilisateur).
     pub suggestions: bool,
+    /// Paquets installés mais désactivés : pas chargés (un profil choisit ainsi
+    /// ses paquets actifs).
+    pub disabled: Vec<String>,
 }
 
 impl Default for PackagesConfig {
@@ -469,6 +474,7 @@ impl Default for PackagesConfig {
         Self {
             registry: DEFAULT_REGISTRY.to_owned(),
             suggestions: true,
+            disabled: Vec::new(),
         }
     }
 }
@@ -754,7 +760,7 @@ const KNOWN_KEYS: [(&str, &[&str]); 16] = [
     ("lsp", &["enabled", "trace"]),
     ("terminal", &["shell", "shell_args", "scrollback"]),
     ("plugins", &["enabled", "paths"]),
-    ("packages", &["registry", "suggestions"]),
+    ("packages", &["registry", "suggestions", "disabled"]),
     ("keys", &[]),
 ];
 
@@ -992,53 +998,68 @@ pub struct Layered {
     pub untrusted: Option<String>,
 }
 
-/// Charge le fichier de l'utilisateur, puis celui du projet par-dessus, s'il existe. Les réglages
-/// du projet qui lancent des programmes ne sont gardés que si `trusted` les accepte.
-pub fn load_layered(
-    user: &Path,
-    project: Option<&Path>,
-    trusted: impl Fn(&str) -> bool,
-) -> Layered {
+/// Couche de configuration ajoutée par-dessus celle de l'utilisateur.
+#[derive(Debug, Clone, Copy)]
+pub struct Layer<'a> {
+    /// Fichier ; une couche dont le fichier n'existe pas est ignorée.
+    pub path: &'a Path,
+    /// Ses réglages qui lancent des programmes doivent être acceptés (fichier d'un projet).
+    pub needs_trust: bool,
+}
+
+/// Charge le fichier de l'utilisateur, puis le fichier de chaque couche par-dessus, dans
+/// l'ordre (profil, projet). Les réglages d'une couche `needs_trust` qui lancent des
+/// programmes ne sont gardés que si `trusted` les accepte.
+pub fn load_layered(user: &Path, layers: &[Layer<'_>], trusted: impl Fn(&str) -> bool) -> Layered {
     let base = load(user);
-    let project_text = project.and_then(|path| Some((path, fs::read_to_string(path).ok()?)));
-    let Some((project, text)) = project_text else {
-        return Layered {
-            loaded: base,
-            untrusted: None,
-        };
-    };
     if base.error.is_some() {
         return Layered {
             loaded: base,
             untrusted: None,
         };
     }
-    // Chaque fichier est vérifié seul : une erreur donne sa ligne et sa colonne.
-    let checked = parse(project, &text);
-    if checked.error.is_some() {
-        return Layered {
-            loaded: checked,
-            untrusted: None,
-        };
-    }
-    let mut overlay: toml::Table = toml::from_str(&text).unwrap_or_default();
-    let programs = program_settings(&overlay);
-    let untrusted = (!programs.is_empty() && !trusted(&programs)).then(|| {
-        strip_program_settings(&mut overlay);
-        programs
-    });
     let mut merged: toml::Table = fs::read_to_string(user)
         .ok()
         .and_then(|t| toml::from_str(&t).ok())
         .unwrap_or_default();
-    merge(&mut merged, overlay);
     let mut warnings = base.warnings;
-    warnings.extend(
-        checked
-            .warnings
-            .into_iter()
-            .map(|w| format!("{} : {w}", project.display())),
-    );
+    let mut untrusted = None;
+    let mut last = None;
+    for layer in layers {
+        let Ok(text) = fs::read_to_string(layer.path) else {
+            continue;
+        };
+        // Chaque fichier est vérifié seul : une erreur donne sa ligne et sa colonne.
+        let checked = parse(layer.path, &text);
+        if checked.error.is_some() {
+            return Layered {
+                loaded: checked,
+                untrusted: None,
+            };
+        }
+        let mut overlay: toml::Table = toml::from_str(&text).unwrap_or_default();
+        if layer.needs_trust {
+            let programs = program_settings(&overlay);
+            if !programs.is_empty() && !trusted(&programs) {
+                strip_program_settings(&mut overlay);
+                untrusted = Some(programs);
+            }
+        }
+        merge(&mut merged, overlay);
+        warnings.extend(
+            checked
+                .warnings
+                .into_iter()
+                .map(|w| format!("{} : {w}", layer.path.display())),
+        );
+        last = Some(layer.path);
+    }
+    let Some(last) = last else {
+        return Layered {
+            loaded: Loaded { warnings, ..base },
+            untrusted: None,
+        };
+    };
     let loaded = match toml::Value::Table(merged).try_into::<Config>() {
         Ok(config) => Loaded {
             config,
@@ -1048,7 +1069,7 @@ pub fn load_layered(
         Err(error) => Loaded {
             config: Config::default(),
             error: Some(ConfigError {
-                path: project.to_owned(),
+                path: last.to_owned(),
                 line: None,
                 column: None,
                 message: format!("{error}, valeurs par défaut utilisées"),

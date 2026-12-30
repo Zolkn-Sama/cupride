@@ -216,6 +216,8 @@ pub(crate) struct App {
     updates: crate::updates::UpdateCheck,
     /// La vérification en cours a été demandée (`update check`) : son résultat est toujours dit.
     updates_forced: bool,
+    /// Script d'initialisation (`init.lua`), s'il y en a un.
+    script: Option<cupride_script::Script>,
     /// Statut Git en arrière-plan.
     git: GitWorker,
     /// Génération Git déjà affichée.
@@ -367,6 +369,7 @@ impl App {
             project_search: ProjectWorker::default(),
             updates: crate::updates::UpdateCheck::default(),
             updates_forced: false,
+            script: None,
             git: GitWorker::default(),
             git_shown: 0,
             last_backup: Instant::now(),
@@ -638,6 +641,10 @@ impl App {
     /// Après toute commande (raccourci, ligne de commande) : demandes à l'interface, réglages
     /// rechargés, curseur rallumé et nouvelle image.
     fn after_any_command(&mut self, start: Instant) {
+        // Fonctions du script abonnées aux événements : leurs commandes passent aussi par ici.
+        if let Some(script) = &self.script {
+            script.pump(&mut self.editor);
+        }
         self.process_ui_requests();
         self.pump_plugins();
         self.process_ui_requests();
@@ -662,6 +669,7 @@ impl App {
     fn config_files_changed(&mut self, changed: &[std::path::PathBuf]) {
         let files = [
             self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.profile_config_path(),
             self.editor.project_config_path(),
         ];
         let touched = files
@@ -684,6 +692,44 @@ impl App {
         };
         tracing::info!("{message}");
         self.editor.notify(level, message);
+    }
+
+    /// Fichier du script d'initialisation, à côté de la configuration.
+    fn script_path(&self) -> Option<std::path::PathBuf> {
+        Some(
+            self.editor
+                .config_path()?
+                .parent()?
+                .join(cupride_script::FILE_NAME),
+        )
+    }
+
+    /// Exécute le script d'initialisation (à nouveau, s'il a changé). Ses erreurs sont
+    /// notifiées ; elles n'empêchent jamais l'IDE de fonctionner.
+    fn load_script(&mut self) {
+        self.script = None;
+        self.editor.set_script_bindings(Vec::new());
+        if let Some(path) = self.script_path() {
+            self.script = cupride_script::Script::load(&mut self.editor, &path);
+        }
+    }
+
+    /// Le script d'initialisation a changé sur le disque : réexécuté.
+    fn script_files_changed(&mut self, changed: &[std::path::PathBuf]) {
+        let Some(path) = self.script_path() else {
+            return;
+        };
+        if !changed.iter().any(|p| same_file(p, &path)) {
+            return;
+        }
+        let errors = self.editor.notifications().history().count();
+        self.load_script();
+        if self.editor.notifications().history().count() == errors && path.is_file() {
+            self.editor.notify(
+                Level::Info,
+                format!("{} rechargé", cupride_script::FILE_NAME),
+            );
+        }
     }
 
     /// Dossier des thèmes de l'utilisateur, à côté de la configuration.
@@ -818,6 +864,10 @@ impl App {
         }
         if self.editor.theme() != self.theme_id {
             self.apply_theme();
+        }
+        // Paquets actifs changés (profil, [packages] disabled) : branchés ou débranchés.
+        if self.packages.disabled != self.editor.config().packages.disabled {
+            self.load_installed_packages(&[]);
         }
         let look = (
             ViewSettings::from_config(self.editor.config()),
@@ -1026,11 +1076,17 @@ impl App {
         true
     }
 
-    /// Bouton relâché pendant le glisser d'un onglet : le panneau est déplacé vers la cible.
+    /// Bouton relâché pendant le glisser d'un onglet : le panneau est déplacé vers la cible ;
+    /// lâché hors de la fenêtre, il rejoint une autre fenêtre ou en devient une.
     fn drop_tab(&mut self) {
         let Some(drag) = self.tab_drag.take() else {
             return;
         };
+        if drag.dragging && self.pointer_outside_window() {
+            self.drop_tab_outside(drag.panel);
+            self.request_redraw();
+            return;
+        }
         if let Some(target) = drag.target.filter(|_| drag.dragging) {
             let result = self
                 .editor
@@ -1040,6 +1096,87 @@ impl App {
             self.after_command(result, Instant::now());
         }
         self.request_redraw();
+    }
+
+    /// Le pointeur est hors de la fenêtre courante (glisser commencé dedans : le système continue
+    /// de lui envoyer la position).
+    fn pointer_outside_window(&self) -> bool {
+        let (x, y) = self.mouse_position;
+        let Some(state) = self.windows.get(&self.current) else {
+            return false;
+        };
+        let size = state.window.inner_size();
+        x < 0.0 || y < 0.0 || x >= size.width as f32 || y >= size.height as f32
+    }
+
+    /// Onglet lâché hors de sa fenêtre. Au-dessus d'une autre fenêtre de l'IDE, il rejoint son
+    /// layout, à l'endroit visé ; ailleurs, il devient une nouvelle fenêtre, sous le pointeur.
+    /// Sous Wayland, la position des fenêtres est inconnue : toujours une nouvelle fenêtre,
+    /// placée par le compositeur.
+    fn drop_tab_outside(&mut self, panel: PanelId) {
+        let (x, y) = self.mouse_position;
+        let origin = self
+            .windows
+            .get(&self.current)
+            .and_then(|s| s.window.inner_position().ok())
+            .filter(|_| !self.wayland);
+        let pointer = origin.map(|o| (o.x as f32 + x, o.y as f32 + y));
+        if let Some((gx, gy)) = pointer {
+            let other = self
+                .windows
+                .iter()
+                .filter(|(id, _)| **id != self.current)
+                .find_map(|(id, state)| {
+                    let position = state.window.inner_position().ok()?;
+                    let size = state.window.inner_size();
+                    let (lx, ly) = (gx - position.x as f32, gy - position.y as f32);
+                    let inside =
+                        lx >= 0.0 && ly >= 0.0 && lx < size.width as f32 && ly < size.height as f32;
+                    inside.then(|| (*id, state.views.drop_target(&self.editor, panel, lx, ly)))
+                });
+            if let Some((window, target)) = other {
+                let result = self
+                    .editor
+                    .move_panel_to_window(panel, window)
+                    .and_then(|()| match target {
+                        Some(target) => self
+                            .editor
+                            .move_panel(panel, target.anchor, target.placement)
+                            .map_err(Into::into),
+                        None => Ok(()),
+                    })
+                    .map(|()| CommandOutput::None);
+                self.after_command(result, Instant::now());
+                return;
+            }
+        }
+        let size = self
+            .windows
+            .get(&self.current)
+            .map(|s| s.window.inner_size());
+        let result = self.editor.detach_panel(panel).map(|window| {
+            if let (Some((gx, gy)), Some(size)) = (pointer, size) {
+                // L'onglet arrive sous le pointeur : coin de la fenêtre un peu au-dessus à gauche.
+                let offset = self
+                    .windows
+                    .get(&self.current)
+                    .map_or(40.0, |s| s.views.style().px(40.0));
+                self.editor.workspace_mut().set_geometry(
+                    window,
+                    WindowGeometry {
+                        monitor: None,
+                        x: (gx - offset) as i32,
+                        y: (gy - offset / 2.0) as i32,
+                        width: size.width,
+                        height: size.height,
+                        maximized: false,
+                        fullscreen: false,
+                    },
+                );
+            }
+            CommandOutput::None
+        });
+        self.after_command(result, Instant::now());
     }
 
     /// Clic du milieu sur un onglet : le ferme, comme `panel close`.
@@ -2036,6 +2173,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.plugin_files_changed(&changed);
                 self.config_files_changed(&changed);
                 self.theme_files_changed(&changed);
+                self.script_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
                 if changed.iter().any(|p| cupride_core::git::affects_status(p)) {
@@ -2067,6 +2205,10 @@ impl ApplicationHandler<AppEvent> for App {
         self.start_plugins();
         self.load_installed_packages(&[]);
         self.refresh_packages();
+        self.load_script();
+        if self.editor.config().updates.check {
+            self.check_updates(false);
+        }
         self.after_any_command(Instant::now());
     }
 
@@ -2215,6 +2357,7 @@ impl ApplicationHandler<AppEvent> for App {
         // quand un des fichiers change.
         let config_dirs = [
             self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.profile_config_path(),
             self.editor.project_config_path(),
         ];
         for dir in config_dirs.iter().flatten().filter_map(|p| p.parent()) {

@@ -80,6 +80,9 @@ impl Default for StatusElements {
             elements: BTreeMap::new(),
         };
         elements.register("branch", |c| Some(format!("⎇ {}", c.editor.git().head()?)));
+        elements.register("profile", |c| {
+            Some(format!("profil : {}", c.editor.profile()?))
+        });
         elements.register("file", |c| Some(c.document()?.display_name()));
         elements.register("modified", |c| {
             c.document()?.is_modified().then(|| "●".to_owned())
