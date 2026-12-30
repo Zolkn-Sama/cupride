@@ -151,6 +151,8 @@ mlua = { version = "0.12.3", features = ["lua54", "vendored"] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
 tracing-appender = "0.2.3"
+# Profilage (feature `tracy` de cupride-app) : les spans vont dans Tracy
+tracing-tracy = "0.12.0"
 
 # Instance unique : socket local (Unix) ou tube nommé (Windows)
 interprocess = "2.4.9"
@@ -189,3 +191,10 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# Profil de profilage (docs/perf.md#profilage) : le code de la release, symboles et lignes
+# conservés pour que flamegraph, Tracy et heaptrack nomment les fonctions.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = false

@@ -325,6 +325,7 @@ pub(crate) fn parse(
     deadline: Option<Instant>,
     cancel: Option<&AtomicBool>,
 ) -> Option<Tree> {
+    let _span = tracing::trace_span!("analyse syntaxique", incrementale = old.is_some()).entered();
     let source = Source::new(text);
     let mut progress = |_: &tree_sitter::ParseState| {
         let late = deadline.is_some_and(|d| Instant::now() >= d);

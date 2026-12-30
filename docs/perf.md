@@ -203,3 +203,108 @@ Sa mémoire (120 Mo) est surtout celle des bibliothèques du système et du GPU 
 | Date | Commit | Machine | Démarrage noyau | Mémoire noyau | CPU repos noyau | Frappe p50 / p99 | Démarrage appli | Mémoire appli | CPU repos appli |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-28 | `fc027f5` | Apple M3 Pro, macOS | 19,0 ms | 22,6 Mo | 0,01 % | 0,678 / 2,434 ms | 403 ms | 120 Mo | 0,05 % |
+
+## Profilage
+
+Procédure pour comprendre *où* part le temps ou la mémoire, une fois qu'une mesure ci-dessus (ou
+une impression à l'usage) a montré un problème. Toujours profiler un binaire optimisé : le profil
+`dev` déforme complètement la répartition du temps.
+
+### Profil `profiling`
+
+```sh
+cargo build --profile profiling -p cupride-app      # → target/profiling/cupride
+```
+
+C'est le code de la release (LTO, une seule unité de génération de code), avec les symboles et
+les numéros de ligne conservés (`debug = "line-tables-only"`, `strip = false`) : sans eux, les
+outils ne nomment aucune fonction. Les benchmarks (profil `bench`, hérité de la release) sont
+eux aussi sans symboles ; pour les profiler, les ajouter par l'environnement :
+`CARGO_PROFILE_BENCH_DEBUG=line-tables-only CARGO_PROFILE_BENCH_STRIP=false`.
+
+### CPU, par échantillonnage : flamegraph
+
+Pour une vue d'ensemble, sans rien modifier au code : quelles fonctions occupent le processeur.
+
+```sh
+cargo install flamegraph
+cargo flamegraph --profile profiling -p cupride-app -o flamegraph.svg -- fichier.rs
+```
+
+L'application se lance ; reproduire le problème, puis la fermer : `flamegraph.svg` s'ouvre dans
+un navigateur (largeur d'une case = part du temps, cliquer pour zoomer).
+
+- **Linux** : utilise `perf` ; s'il refuse, `sudo sysctl kernel.perf_event_paranoid=1`.
+- **macOS** : utilise `dtrace`, qui demande les droits administrateur (`--root`).
+- **Windows** : depuis un terminal administrateur.
+
+Sur un benchmark, pour isoler une opération (frappe, défilement, recherche) :
+
+```sh
+CARGO_PROFILE_BENCH_DEBUG=line-tables-only CARGO_PROFILE_BENCH_STRIP=false \
+    cargo flamegraph -p cupride-ui --bench typing -o typing.svg -- --bench --profile-time 10
+```
+
+`--profile-time` fait tourner criterion en boucle sans analyse statistique, pour que le profil
+ne contienne que l'opération. Alternative sur les trois OS, sans droits particuliers :
+[`samply`](https://github.com/mstange/samply) (`cargo install samply`,
+`samply record target/profiling/cupride fichier.rs`), qui ouvre le profil dans le Firefox Profiler.
+
+### CPU, par instrumentation : Tracy
+
+Pour suivre la chronologie image par image : pourquoi *cette* image ou *cette* frappe a été lente,
+ce que font les threads, combien dure chaque étape. Les spans `tracing` du code y apparaissent
+comme des zones nommées, et chaque présentation d'une image marque une image dans Tracy.
+
+1. Installer le visualiseur [Tracy](https://github.com/wolfpld/tracy) en version **0.15.0** (le
+   protocole doit correspondre à celui de `tracing-tracy` 0.12 ; à revoir quand la dépendance
+   change) : release GitHub sous Windows, `brew install tracy` sous macOS, compilé ou paquet de
+   la distribution sous Linux.
+2. Lancer CuprIDE avec la feature `tracy` :
+
+   ```sh
+   cargo run --profile profiling -p cupride-app --features tracy -- fichier.rs
+   ```
+
+3. Dans Tracy, *Connect* sur `127.0.0.1` : la capture commence. Les données sont gardées en
+   mémoire tant que le visualiseur n'est pas connecté : se connecter tôt.
+
+Spans existants (niveau `trace`) : `touche` (traitement d'une touche), `commande` (exécution
+d'une ligne de commande par le noyau, avec la ligne), `analyse syntaxique` (tree-sitter,
+complète ou incrémentale), `image` (préparation d'une image), `rendu GPU`, `présentation`,
+`fin du lot d'événements`. Pour suivre une autre étape, ajouter un span au niveau `trace` :
+
+```rust
+let _span = tracing::trace_span!("mise en forme", lignes = count).entered();
+```
+
+Ces spans coûtent presque rien sans la feature : le filtre des journaux (`warn` par défaut) les
+désactive au premier passage. Avec la feature, Tracy les reçoit tous, quel que soit
+`CUPRIDE_LOG`. La feature n'est **jamais** activée dans une release : le client Tracy écoute sur
+le réseau (port 8086) et accumule les données en mémoire.
+
+### Mémoire : heaptrack
+
+Pour savoir qui alloue, combien, et ce qui n'est jamais libéré. La mémoire résidente mesurée par
+`cupride-perf` mêle la mémoire de CuprIDE et celle des bibliothèques du système et du GPU :
+seul un profileur d'allocations les distingue.
+
+- **Linux** : [`heaptrack`](https://github.com/KDE/heaptrack) (paquet de la distribution).
+
+  ```sh
+  heaptrack target/profiling/cupride fichier.rs
+  heaptrack_gui heaptrack.cupride.*.zst     # ou heaptrack_print pour un résumé texte
+  ```
+
+  À lire : *Peak* (pic de mémoire et qui l'a alloué), *Leaked* (jamais libéré à la sortie),
+  *Allocations* (nombre d'appels : une boucle qui alloue à chaque image se voit ici, même quand
+  la mémoire ne monte pas).
+- **macOS** (heaptrack n'y existe pas) : Instruments, modèle *Allocations*, ou en ligne de
+  commande `xcrun xctrace record --template Allocations --launch -- target/profiling/cupride
+  fichier.rs`, puis ouvrir la trace dans Instruments. `footprint <pid>` donne la mémoire propre
+  du processus, séparée des bibliothèques partagées ; `leaks <pid>` cherche les fuites.
+- **Windows** : profileur d'utilisation de la mémoire de Visual Studio (*Débogage → Profileur de
+  performances*), sur `target\profiling\cupride.exe`.
+
+Une fois la cause trouvée et corrigée, refaire la mesure concernée (benchmark ou `cupride-perf`)
+et l'ajouter à l'historique ci-dessus.
