@@ -14,6 +14,7 @@ mod project_worker;
 mod redraw;
 mod remote;
 mod search_worker;
+mod updates;
 mod watcher;
 
 use anyhow::Context;

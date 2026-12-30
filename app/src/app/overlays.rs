@@ -43,6 +43,7 @@ impl App {
                     self.close_overlays();
                     self.open_palette();
                 }
+                UiRequest::CheckUpdates => self.check_updates(true),
                 UiRequest::Find(pattern) => self.open_find(&pattern),
                 UiRequest::Replace(pattern) => self.open_replace(&pattern),
                 UiRequest::ProjectSearch(generation) => self.start_project_search(generation),

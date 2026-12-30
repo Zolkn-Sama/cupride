@@ -44,6 +44,8 @@ pub(crate) enum AppEvent {
     Packages,
     /// Le statut Git calculé en arrière-plan est prêt.
     Git,
+    /// La vérification d'une nouvelle version est finie.
+    Updates,
 }
 
 /// Ce que le thread d'indexation envoie.
