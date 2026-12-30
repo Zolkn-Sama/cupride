@@ -37,6 +37,8 @@ pub struct Git {
     running: bool,
     /// Augmente à chaque changement visible (statut, branche, blocs).
     generation: u64,
+    /// Document où s'écrit le message du prochain commit (`git commit`).
+    pub(crate) message_document: Option<crate::editor::DocumentId>,
 }
 
 #[derive(Debug, Clone)]
@@ -278,22 +280,15 @@ pub(crate) mod tests {
                 .filter(|o| o.status.success())
         };
         git(&["init", "-q", "-b", "main"])?;
+        // Identité propre au dépôt : les commits de l'IDE la lisent dans la configuration.
+        git(&["config", "user.name", "Test"])?;
+        git(&["config", "user.email", "test@example.com"])?;
+        git(&["config", "commit.gpgsign", "false"])?;
         for (name, text) in files {
             fs::write(dir.path().join(name), text).unwrap();
         }
         git(&["add", "-A"])?;
-        git(&[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "test",
-        ])?;
+        git(&["commit", "-q", "-m", "test"])?;
         Some(dir)
     }
 
