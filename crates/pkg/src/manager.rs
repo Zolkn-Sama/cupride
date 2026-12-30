@@ -465,7 +465,7 @@ mod tests {
                 "[theme]\nfile = \"t.toml\"\n".to_owned()
             };
             let kind = if plugin { "plugin" } else { "theme" };
-            let api = if plugin { "api = \"0.1.0\"\n" } else { "" };
+            let api = if plugin { "api = \"0.2.0\"\n" } else { "" };
             std::fs::write(
                 dir.join(MANIFEST_FILE),
                 format!(

@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+cupride-git.workspace = true
 cupride-plugin-api.workspace = true
 ignore.workspace = true
 serde.workspace = true

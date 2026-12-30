@@ -30,6 +30,17 @@ pub struct GutterMarker {
     pub color: Color,
 }
 
+/// Changement depuis le dernier commit, marqué au bord gauche de la gouttière : une barre le
+/// long des lignes ajoutées ou modifiées, un trait entre deux lignes pour une suppression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GitMark {
+    /// Lignes ajoutées ou modifiées ; vide pour une suppression, placée au-dessus de
+    /// `lines.start`.
+    pub lines: std::ops::Range<usize>,
+    /// Couleur.
+    pub color: Color,
+}
+
 /// Point d'arrêt affiché dans la gouttière : une pastille devant la ligne.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BreakpointMark {

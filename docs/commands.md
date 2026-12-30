@@ -83,7 +83,7 @@ pendant l'écriture laisse toujours l'ancien fichier intact.
 | `file open <chemin> [--preview] [--line N [--column N]]` | Ouvre un fichier et en fait le document actif, dans un onglet de la zone active (`--preview` : dans l'onglet d'aperçu, voir [`tab`](#tab--onglets)) ; `--line` et `--column` (à partir de 1, colonne en caractères) y placent le curseur. Un fichier déjà ouvert n'est pas dupliqué : son document redevient actif. Un fichier inexistant est créé au premier enregistrement. Fichier binaire ou non UTF-8 : refusé, jamais modifié. |
 | `file save [--force]` | Enregistre le document actif, en conservant ses fins de ligne. Un document sans fichier demande `file save-as`. Si le fichier a été modifié par un autre programme depuis l'ouverture, la commande refuse de l'écraser, sauf avec `--force`. |
 | `file keep` | Garde la version de l'éditeur d'un fichier modifié ailleurs : le prochain enregistrement l'écrasera. |
-| `file compare` | Ouvre, dans un nouveau document, les différences entre le fichier sur le disque (lignes `-`) et le document actif (lignes `+`). |
+| `file compare [--side-by-side]` | Ouvre, dans un nouveau document, les différences entre le fichier sur le disque (lignes `-`) et le document actif (lignes `+`) : vue unifiée, ou les deux versions côte à côte (`-s`). Même vue que [`git diff`](#git--git). |
 | `file save-as <chemin>` | Enregistre le document actif sous `<chemin>`, qui devient son fichier. |
 | `file close [--force]` | Ferme le document actif, et tous les panneaux qui l'affichent. S'il a des modifications non enregistrées, la commande échoue, sauf avec `--force`. |
 | `file reload [--force]` | Relit le document actif depuis le disque ; l'historique est vidé. Mêmes règles que `file close` pour les modifications non enregistrées. |
@@ -104,6 +104,34 @@ file open "notes de réunion.md"
 file save-as '/tmp/copie.rs'
 file close --force
 ```
+
+## `git` — Git
+
+Intégration Git en Rust pur (`gix`) : aucun programme `git` n'est lancé. Le dépôt est celui qui
+contient le projet ouvert (ou, sans projet, le document actif).
+
+- **Explorateur** : fichiers modifiés (`M`), ajoutés à l'index (`A`), non suivis (`U`),
+  supprimés (`D`) ou en conflit (`C`) colorés et suivis de leur lettre ; un dossier prend
+  l'état le plus important de son contenu. Les fichiers ignorés restent en gris.
+- **Barre d'état** : élément `branch`, la branche courante (`⎇ main`), ou le commit entre
+  parenthèses si HEAD est détachée.
+- **Gouttière** : au bord gauche, une barre le long des lignes ajoutées (`git_added`) ou
+  modifiées (`git_modified`) depuis le dernier commit, un trait entre deux lignes là où des lignes
+  ont été supprimées (`git_deleted`). Les marques suivent la frappe, sans attendre
+  l'enregistrement.
+
+Le statut est calculé en arrière-plan, jamais pendant la frappe : à l'ouverture du projet ou d'un
+document, à chaque enregistrement, quand un fichier surveillé ou le dossier `.git` change (commit,
+changement de branche, `git add` dans un terminal), au retour du focus, et avec `git refresh`.
+
+| Commande | Description |
+|---|---|
+| `git status` | Affiche la branche et le nombre de fichiers changés, par état. |
+| `git refresh` | Recalcule le statut (fichiers changés par un autre programme sans que l'IDE l'ait vu). |
+| `git next-change` | Place le curseur sur le bloc de changements suivant du document ; repart du début après le dernier. |
+| `git prev-change` | Bloc de changements précédent ; repart de la fin avant le premier. |
+| `git revert-change` | Annule le bloc de changements sous le curseur : ses lignes reprennent leur texte du dernier commit (lignes ajoutées retirées, supprimées rétablies). Annulable avec `edit undo`. |
+| `git diff [--side-by-side]` | Ouvre, dans un nouveau document, les différences entre le dernier commit (`-`) et le document actif (`+`), enregistré ou non : vue unifiée, ou côte à côte (`-s`, le commit à gauche). |
 
 ## `edit` — édition
 

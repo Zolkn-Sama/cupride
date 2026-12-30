@@ -618,6 +618,17 @@ impl App {
 
     /// Des fichiers ont changé : un plugin en développement dont le manifeste ou le composant
     /// a changé est rechargé ; un nouveau plugin est installé.
+    /// Statut Git changé : les plugins voient le nouveau, et ceux qui le suivent sont prévenus.
+    pub(super) fn plugin_git_changed(&mut self) {
+        let snapshot = self.editor.git().snapshot().cloned();
+        self.plugins.host.set_git(snapshot);
+        if !self.plugins.started {
+            return;
+        }
+        self.plugins.host.dispatch(&PluginEvent::GitChanged);
+        self.apply_plugin_effects();
+    }
+
     pub(super) fn plugin_files_changed(&mut self, changed: &[PathBuf]) {
         if !self.plugins.started {
             return;

@@ -146,6 +146,8 @@ pub struct PluginHost {
     clipboard: Option<SharedClipboard>,
     config: Arc<BTreeMap<String, String>>,
     packages: Arc<Vec<crate::state::PackageInfo>>,
+    /// Statut Git du projet.
+    git: Option<Arc<cupride_git::Snapshot>>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -219,6 +221,7 @@ impl PluginHost {
             clipboard: None,
             config: Arc::new(BTreeMap::new()),
             packages: Arc::new(Vec::new()),
+            git: None,
         }
     }
 
@@ -473,6 +476,7 @@ impl PluginHost {
                 config: Arc::clone(&self.config),
                 watches: Vec::new(),
                 packages: Arc::clone(&self.packages),
+                git: self.git.clone(),
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -649,6 +653,16 @@ impl PluginHost {
         for plugin in self.plugins.values_mut() {
             if let Some((store, _)) = &mut plugin.instance {
                 store.data_mut().packages = Arc::clone(&self.packages);
+            }
+        }
+    }
+
+    /// Statut Git du projet que voient les plugins (`files.list-dir`).
+    pub fn set_git(&mut self, git: Option<Arc<cupride_git::Snapshot>>) {
+        self.git = git;
+        for plugin in self.plugins.values_mut() {
+            if let Some((store, _)) = &mut plugin.instance {
+                store.data_mut().git = self.git.clone();
             }
         }
     }
@@ -854,6 +868,8 @@ pub enum PluginEvent {
     FilesChanged(Vec<PathBuf>),
     /// Montrer ce fichier ou ce dossier.
     Reveal(PathBuf),
+    /// Statut Git du projet changé.
+    GitChanged,
 }
 
 impl PluginEvent {
@@ -867,6 +883,7 @@ impl PluginEvent {
             Self::FocusChanged(_) => "focus-changed",
             Self::FilesChanged(_) => "files-changed",
             Self::Reveal(_) => "reveal",
+            Self::GitChanged => "git-changed",
         }
     }
 
@@ -884,6 +901,7 @@ impl PluginEvent {
                     .collect(),
             ),
             Self::Reveal(path) => guest::Event::Reveal(path.to_string_lossy().into_owned()),
+            Self::GitChanged => guest::Event::GitChanged,
         }
     }
 }

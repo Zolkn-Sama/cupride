@@ -10,7 +10,7 @@ use cupride_plugin_api::WIT;
 use cupride_plugin_host::{Limits, Manifest, PluginHost};
 
 /// Préfixe des noms des fonctions de l'API dans un module (ABI `cm32p2`).
-pub const GUEST: &str = "cm32p2|cupride:plugin/guest@0.1";
+pub const GUEST: &str = "cm32p2|cupride:plugin/guest@0.2";
 
 /// Corps des fonctions exportées d'un plugin de test (WAT), et ses imports.
 #[derive(Default)]
@@ -139,4 +139,4 @@ pub fn host() -> PluginHost {
 
 /// Import de `ui.notify(level, message)`.
 pub const NOTIFY: &str =
-    r#"(import "cm32p2|cupride:plugin/ui@0.1" "notify" (func $notify (param i32 i32 i32)))"#;
+    r#"(import "cm32p2|cupride:plugin/ui@0.2" "notify" (func $notify (param i32 i32 i32)))"#;
