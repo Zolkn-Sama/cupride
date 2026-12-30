@@ -226,6 +226,39 @@ impl PanelView for EditorView {
                     .collect();
             }
             self.set_markers(markers);
+            // Changements depuis le dernier commit.
+            let git_marks = document
+                .path()
+                .map(|path| {
+                    use cupride_core::git::ChangeKind;
+                    use cupride_core::text::TextBuffer;
+                    let line_count = document.buffer().len_lines();
+                    cx.editor
+                        .git()
+                        .hunks(path)
+                        .iter()
+                        .map(|hunk| match hunk.kind {
+                            ChangeKind::Added => crate::gutter::GitMark {
+                                lines: hunk.lines.clone(),
+                                color: cx.theme.git_added,
+                            },
+                            ChangeKind::Modified => crate::gutter::GitMark {
+                                lines: hunk.lines.clone(),
+                                color: cx.theme.git_modified,
+                            },
+                            // Suppression à la fin du document : sous la dernière ligne.
+                            ChangeKind::Deleted => {
+                                let at = hunk.lines.start.min(line_count.saturating_sub(1));
+                                crate::gutter::GitMark {
+                                    lines: at..at,
+                                    color: cx.theme.git_deleted,
+                                }
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.set_git_marks(git_marks);
             // Points d'arrêt : pleins s'ils sont posés (ou sans session), réduits s'ils sont
             // désactivés ou refusés par l'adaptateur.
             let debugger = cx.editor.debugger();
