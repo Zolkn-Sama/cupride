@@ -155,7 +155,10 @@ impl Snapshot {
 }
 
 pub(crate) fn snapshot(repository: &Repository) -> Result<Snapshot, Error> {
-    let repo = repository.repo.to_thread_local();
+    // Dépôt rouvert : l'index en cache de gix pourrait manquer une écriture faite dans la même
+    // seconde (par l'IDE ou par un autre programme), à taille égale.
+    let repo =
+        gix::open(repository.repo.path()).unwrap_or_else(|_| repository.repo.to_thread_local());
     let head = head(&repo)?;
     let mut index: BTreeMap<PathBuf, FileStatus> = BTreeMap::new();
     let mut worktree: BTreeMap<PathBuf, FileStatus> = BTreeMap::new();
