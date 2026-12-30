@@ -13,6 +13,24 @@ mod status;
 
 pub use status::{FileStatus, Head, Snapshot};
 
+/// `path`, changé sur le disque, peut changer le statut : tout fichier du dossier de travail, et
+/// dans `.git` les fichiers d'état (HEAD, index, références), pas les objets ni les journaux, que
+/// Git réécrit de lui-même.
+pub fn affects_status(path: &std::path::Path) -> bool {
+    let mut components = path.components().rev();
+    let name = components.next().and_then(|c| c.as_os_str().to_str());
+    let in_git = path.components().any(|c| c.as_os_str() == ".git");
+    if !in_git {
+        return true;
+    }
+    let parent_is_git = path.parent().and_then(|p| p.file_name()) == Some(".git".as_ref());
+    parent_is_git
+        && matches!(
+            name,
+            Some("HEAD" | "index" | "ORIG_HEAD" | "MERGE_HEAD" | "packed-refs" | "refs")
+        )
+}
+
 use std::path::{Path, PathBuf};
 
 /// Erreur de lecture d'un dépôt.
@@ -153,6 +171,17 @@ pub(crate) mod tests {
         fs::write(root.join("b.bin"), [0xff, 0xfe, 0x00]).unwrap();
         commit(&root, &[]);
         assert_eq!(repo.head_text(&root.join("b.bin")).unwrap(), None);
+    }
+
+    #[test]
+    fn changements_qui_comptent() {
+        use super::affects_status;
+        assert!(affects_status(Path::new("/p/src/main.rs")));
+        assert!(affects_status(Path::new("/p/.git/HEAD")));
+        assert!(affects_status(Path::new("/p/.git/index")));
+        assert!(!affects_status(Path::new("/p/.git/objects")));
+        assert!(!affects_status(Path::new("/p/.git/index.lock")));
+        assert!(!affects_status(Path::new("/p/.git/logs/HEAD")));
     }
 
     #[test]

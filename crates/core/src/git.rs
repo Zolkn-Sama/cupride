@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use cupride_git::diff::{ChangeKind, Hunk};
-pub use cupride_git::{FileStatus, Head, Repository, Snapshot};
+pub use cupride_git::{FileStatus, Head, Repository, Snapshot, affects_status};
 
 use crate::editor::Editor;
 

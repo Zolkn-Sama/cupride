@@ -1916,7 +1916,9 @@ impl ApplicationHandler<AppEvent> for App {
                 self.plugin_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
-                self.editor.request_git_refresh();
+                if changed.iter().any(|p| cupride_core::git::affects_status(p)) {
+                    self.editor.request_git_refresh();
+                }
                 self.after_any_command(Instant::now());
                 for state in self.windows.values_mut() {
                     for view in state.views.views_mut() {
