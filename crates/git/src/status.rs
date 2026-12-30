@@ -299,13 +299,14 @@ mod tests {
         // Fichier réécrit à l'identique : ses dates changent, pas son contenu.
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(root.join("a.txt"), "a\n").unwrap();
+        // Fichiers d'état de `.git` (HEAD, index…) : ceux que l'IDE suit. Les sous-dossiers
+        // (`objects`) peuvent changer sous l'effet de Git lui-même (`gc --auto` après un commit).
         let listing = || {
             let mut entries: Vec<_> = fs::read_dir(root.join(".git"))
                 .unwrap()
-                .map(|e| {
-                    let e = e.unwrap();
-                    (e.file_name(), e.metadata().unwrap().modified().unwrap())
-                })
+                .map(|e| e.unwrap())
+                .filter(|e| e.file_type().unwrap().is_file())
+                .map(|e| (e.file_name(), e.metadata().unwrap().modified().unwrap()))
                 .collect();
             entries.sort();
             entries
