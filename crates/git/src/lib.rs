@@ -7,13 +7,17 @@
 //!   gouttière ;
 //! - [`Repository::stage_file`], [`Repository::stage_text`], [`Repository::unstage_file`] et
 //!   [`Repository::commit`] : préparer et valider un commit ;
+//! - [`Repository::file_history`] et [`Repository::blame`] : historique d'un fichier, commit
+//!   de chaque ligne ;
 //! - [`diff`] : changements ligne par ligne entre deux textes ([`diff::hunks`]) et vues des
 //!   différences, unifiée ou côte à côte.
 
 pub mod diff;
+mod history;
 mod index;
 mod status;
 
+pub use history::{Blame, CommitInfo};
 pub use status::{FileStatus, Head, Snapshot};
 
 /// `path`, changé sur le disque, peut changer le statut : tout fichier du dossier de travail, et

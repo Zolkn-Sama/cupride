@@ -136,6 +136,8 @@ changement de branche, `git add` dans un terminal), au retour du focus, et avec 
 | `git stage-change` | Indexe seulement le bloc de changements sous le curseur, tel qu'il est dans le document (même non enregistré) ; le reste du fichier n'est pas indexé. |
 | `git unstage-change` | Retire de l'index le bloc indexé sous le curseur. |
 | `git commit [-m message]` | Valide l'index. Sans `-m`, ouvre un document pour le message, avec la branche et les changements indexés en commentaire (lignes `#`, ignorées) ; relancée depuis ce document, crée le commit et le ferme. Fermer le document abandonne. L'auteur est celui de la configuration de Git (`user.name`, `user.email`). |
+| `git log [chemin] [--max N]` | Ouvre l'historique d'un fichier (par défaut, celui du document actif) : les commits qui l'ont changé, du plus récent au plus ancien (identifiant, date, auteur, résumé ; 200 au plus par défaut). |
+| `git blame [chemin]` | Ouvre l'annotation du fichier dans sa version du dernier commit : devant chaque ligne, le commit, l'auteur et la date qui l'ont introduite. |
 | `git diff [--side-by-side]` | Ouvre, dans un nouveau document, les différences entre le dernier commit (`-`) et le document actif (`+`), enregistré ou non : vue unifiée, ou côte à côte (`-s`, le commit à gauche). |
 
 ## `edit` — édition

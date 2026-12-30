@@ -175,6 +175,83 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
     registry.register(
         CommandDef::new(
             "git",
+            "log",
+            "Ouvre l'historique d'un fichier (par défaut, celui du document actif) : les commits qui l'ont changé",
+            |editor, args| {
+                let (repository, path) = file_arg(editor, args)?;
+                let limit = *args.get_one::<usize>("max").expect("valeur par défaut");
+                let history = repository.file_history(&path, limit).map_err(failed)?;
+                if history.is_empty() {
+                    return Ok(CommandOutput::message(format!(
+                        "« {} » : aucun commit",
+                        name(&path)
+                    )));
+                }
+                let author_width = history.iter().map(|c| c.author.chars().count()).max().unwrap_or(0);
+                let mut text = format!("Historique de {} ({} commits)\n\n", name(&path), history.len());
+                for commit in &history {
+                    text.push_str(&format!(
+                        "{}  {}  {:<author_width$}  {}\n",
+                        commit.id, commit.date, commit.author, commit.summary
+                    ));
+                }
+                editor.insert_document(crate::Document::from_text(&text));
+                Ok(CommandOutput::message(format!(
+                    "historique de « {} » : {} commit{}",
+                    name(&path),
+                    history.len(),
+                    plural(history.len())
+                )))
+            },
+        )
+        .arg(path_arg())
+        .arg(
+            Arg::new("max")
+                .long("max")
+                .value_parser(clap::value_parser!(usize))
+                .default_value("200")
+                .help("Nombre maximal de commits"),
+        ),
+    )?;
+
+    registry.register(
+        CommandDef::new(
+            "git",
+            "blame",
+            "Ouvre l'annotation d'un fichier : pour chaque ligne du dernier commit, le commit, l'auteur et la date qui l'ont introduite",
+            |editor, args| {
+                let (repository, path) = file_arg(editor, args)?;
+                let blame = repository.blame(&path).map_err(failed)?;
+                let author_width = blame
+                    .commits
+                    .iter()
+                    .map(|c| c.author.chars().count().min(20))
+                    .max()
+                    .unwrap_or(0);
+                let mut text = String::new();
+                for (line, index) in blame.text.split_inclusive('\n').zip(&blame.lines) {
+                    let commit = &blame.commits[*index];
+                    let author: String = commit.author.chars().take(20).collect();
+                    text.push_str(&format!(
+                        "{} {:<author_width$} {} │ {}",
+                        commit.id, author, commit.date, line
+                    ));
+                }
+                editor.insert_document(crate::Document::from_text(&text));
+                Ok(CommandOutput::message(format!(
+                    "annotation de « {} » (dernier commit) : {} commit{}",
+                    name(&path),
+                    blame.commits.len(),
+                    plural(blame.commits.len())
+                )))
+            },
+        )
+        .arg(path_arg()),
+    )?;
+
+    registry.register(
+        CommandDef::new(
+            "git",
             "diff",
             "Ouvre les différences entre le dernier commit (-) et le document actif (+)",
             |editor, args| {
@@ -643,6 +720,38 @@ mod tests {
         settle(&mut e);
         assert_eq!(e.git().status(&path), None);
         assert!(e.git().hunks(&path).is_empty());
+    }
+
+    #[test]
+    fn historique_et_annotation() {
+        let Some(dir) = repo(&[("f.txt", "un\ndeux\n")]) else {
+            return;
+        };
+        let root = dir.path().canonicalize().unwrap();
+        let path = root.join("f.txt");
+        let mut e = Editor::new();
+        e.set_project(&root).unwrap();
+        e.open(&path).unwrap();
+        settle(&mut e);
+        assert!(message(&mut e, "git log").contains("1 commit"));
+        let log = e.active_document().unwrap().buffer().to_string();
+        assert!(log.starts_with("Historique de f.txt (1 commits)"), "{log}");
+        assert!(log.contains("  Test  test\n"), "{log}");
+        let id = e
+            .documents()
+            .find(|(_, d)| d.path() == Some(&path))
+            .unwrap()
+            .0;
+        e.set_active(id);
+        message(&mut e, "git blame");
+        let blame = e.active_document().unwrap().buffer().to_string();
+        let lines: Vec<&str> = blame.lines().collect();
+        assert_eq!(lines.len(), 2, "{blame}");
+        assert!(
+            lines[0].ends_with("│ un") && lines[1].ends_with("│ deux"),
+            "{blame}"
+        );
+        assert!(lines[0].contains(" Test "), "{blame}");
     }
 
     #[test]
