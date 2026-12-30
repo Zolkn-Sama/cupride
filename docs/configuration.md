@@ -143,7 +143,7 @@ L'historique se consulte avec `notifications list`.
 | `left` | liste d'éléments | `["branch", "file", "modified", "keys", "diagnostic"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
 | `right` | liste d'éléments | `["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
 
-Éléments : `branch` (branche Git courante, ou identifiant du commit entre parenthèses si HEAD est
+Éléments : `profile` (profil actif, voir [Profils](#profils) ; rien sans profil), `branch` (branche Git courante, ou identifiant du commit entre parenthèses si HEAD est
 détachée ; rien hors d'un dépôt), `file` (nom du fichier), `modified` (● si modifié), `keys` (séquence de touches en
 cours, `ctrl+k …`), `selections` (nombre de curseurs, s'il y en a plusieurs), `position` (ligne et
 colonne, en caractères affichés, et taille de la sélection), `indent` (`Espaces : 4`,
@@ -427,6 +427,38 @@ Voir [l'API des plugins](plugins.md).
 |---|---|---|---|
 | `registry` | adresse ou dossier | registre officiel | Index des paquets : fichiers bruts d'un dépôt Git (`https://raw.githubusercontent.com/…/main`) ou dossier local. Voir [les paquets](packages.md). |
 | `suggestions` | booléen | `true` | À l'ouverture d'un projet, suggérer les paquets de langage de ses fichiers que l'IDE ne prend pas encore en charge. Rien n'est installé sans vous. |
+| `disabled` | liste de noms | `[]` | Paquets installés mais désactivés : ils ne sont pas chargés (un plugin est arrêté aussitôt, un jeu de raccourcis retiré). Sert surtout dans un [profil](#profils). |
+
+## Profils
+
+Un **profil** regroupe une configuration, des paquets actifs et des layouts nommés, pour passer
+d'un contexte de travail à un autre (« travail », « présentation », « perso »…).
+
+- `profile create <nom>` crée `profiles/<nom>/config.toml`, à côté de `config.toml`, et l'ouvre ;
+- `profile switch <nom>` l'active, aussitôt et pour les sessions suivantes ; `profile switch aucun`
+  revient à la configuration de l'utilisateur seule ; `profile list` les liste.
+
+Contenu d'un profil :
+
+| Élément | Où | Effet |
+|---|---|---|
+| Configuration | `profiles/<nom>/config.toml` | S'ajoute à `config.toml`, option par option, avant la configuration du projet (ordre : défaut, utilisateur, **profil**, projet). Rechargée à chaud. |
+| Paquets actifs | `[packages] disabled` de ce fichier | Les paquets listés ne sont pas chargés tant que le profil est actif. |
+| Layouts | dossier des données, `profiles/<nom>/layouts/` | `layout save` et `layout load` y rangent les layouts nommés du profil. |
+
+L'élément `profile` de la barre d'état (`[status_bar]`) affiche le profil actif.
+
+```toml
+# profiles/presentation/config.toml
+[font]
+size = 20
+
+[view]
+theme = "leuco"
+
+[packages]
+disabled = ["bibliotheque"]
+```
 
 ## Script d'initialisation (`init.lua`)
 

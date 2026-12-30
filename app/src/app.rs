@@ -663,6 +663,7 @@ impl App {
     fn config_files_changed(&mut self, changed: &[std::path::PathBuf]) {
         let files = [
             self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.profile_config_path(),
             self.editor.project_config_path(),
         ];
         let touched = files
@@ -819,6 +820,10 @@ impl App {
         }
         if self.editor.theme() != self.theme_id {
             self.apply_theme();
+        }
+        // Paquets actifs changés (profil, [packages] disabled) : branchés ou débranchés.
+        if self.packages.disabled != self.editor.config().packages.disabled {
+            self.load_installed_packages(&[]);
         }
         let look = (
             ViewSettings::from_config(self.editor.config()),
@@ -2304,6 +2309,7 @@ impl ApplicationHandler<AppEvent> for App {
         // quand un des fichiers change.
         let config_dirs = [
             self.editor.config_path().map(std::path::Path::to_path_buf),
+            self.editor.profile_config_path(),
             self.editor.project_config_path(),
         ];
         for dir in config_dirs.iter().flatten().filter_map(|p| p.parent()) {
