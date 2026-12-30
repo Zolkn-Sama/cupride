@@ -1,0 +1,29 @@
+# Cask Homebrew de CuprIDE, rendu par packaging/render.sh.
+cask "cupride" do
+  arch arm: "aarch64", intel: "x86_64"
+
+  version "@VERSION@"
+  sha256 arm:   "@SHA256_DMG_AARCH64@",
+         intel: "@SHA256_DMG_X86_64@"
+
+  url "https://github.com/Zolkn-Sama/cupride/releases/download/v#{version}/cupride-#{version}-#{arch}-apple-darwin.dmg"
+  name "CuprIDE"
+  desc "IDE léger, rapide et entièrement personnalisable"
+  homepage "https://github.com/Zolkn-Sama/cupride"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on macos: ">= :big_sur"
+
+  app "CuprIDE.app"
+  # Lien dans le préfixe de Homebrew, qui est dans le PATH : commande `cupride`.
+  binary "#{appdir}/CuprIDE.app/Contents/MacOS/cupride"
+
+  zap trash: [
+    "~/Library/Application Support/cupride",
+    "~/Library/Caches/cupride",
+  ]
+end
