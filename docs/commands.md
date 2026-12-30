@@ -447,7 +447,8 @@ Voir [`configuration.md`](configuration.md) pour les options.
 | Commande | Description |
 |---|---|
 | `config open` | Ouvre le fichier de configuration dans l'IDE ; s'il n'existe pas, il est prérempli avec les options par défaut. |
-| `config reload` | Relit le fichier de configuration et l'applique ; affiche les erreurs (avec ligne et colonne) et les avertissements. |
+| `config reload` | Relit les fichiers de configuration (utilisateur, puis projet) et les applique ; affiche les erreurs (avec ligne et colonne) et les avertissements. Un fichier invalide ne remplace rien : la configuration en place reste. Inutile en temps normal : les fichiers sont rechargés à chaud. |
+| `config trust` | Accepte les options du projet (`.cupride/config.toml`) qui lancent des programmes (serveurs de langage, shell, plugins, registre), ignorées jusque-là ; à refaire si elles changent. |
 
 ## `view` — affichage
 
@@ -521,6 +522,8 @@ erreur aussi (erreur), comme les avertissements de configuration et de fermeture
 | Commande | Description |
 |---|---|
 | `theme set <nom>` | Change de thème pour la session (`[view] theme` dans la configuration pour le garder). Un nom inconnu est refusé, avec le nom le plus proche. |
+| `theme preview <nom>` | Essaie un thème sans le choisir : `theme set` le garde, `theme cancel` revient au thème d'avant le premier aperçu. |
+| `theme cancel` | Termine l'aperçu : rétablit le thème d'avant. |
 | `theme list` | Liste les thèmes disponibles ; `>` marque le thème en cours. |
 
 ## `window` — fenêtres
