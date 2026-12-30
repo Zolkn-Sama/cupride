@@ -2,6 +2,9 @@
 ;
 ; iscc /DVersion=X.Y.Z /DSourceDir=<dossier de l'archive> /DOutputDir=<sortie> cupride.iss
 ;
+; Signature (DIST-04) : ajouter /DSign "/Scupride=<commande signtool> $f" ; l'installateur et
+; son programme de désinstallation sont alors signés.
+;
 ; Installation par utilisateur (sans droits administrateur), dossier ajouté au PATH de
 ; l'utilisateur pour la commande `cupride`, retiré à la désinstallation.
 
@@ -38,6 +41,10 @@ SolidCompression=yes
 WizardStyle=modern
 LicenseFile={#SourceDir}\LICENSE
 UninstallDisplayIcon={app}\cupride.exe
+#ifdef Sign
+SignTool=cupride
+SignedUninstaller=yes
+#endif
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"

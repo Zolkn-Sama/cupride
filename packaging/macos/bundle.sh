@@ -4,7 +4,8 @@
 #   packaging/macos/bundle.sh <binaire cupride> <version> <cible> <dossier de sortie>
 #
 # Produit <sortie>/cupride-<version>-<cible>.dmg, qui contient CuprIDE.app, un raccourci vers
-# /Applications et les licences.
+# /Applications et les licences. Si MACOS_SIGN_IDENTITY est défini, l'application est signée, puis
+# l'image signée, notarisée et agrafée (sign.sh, docs/distribution.md#signature).
 set -euo pipefail
 
 if [[ $# -ne 4 ]]; then
@@ -29,8 +30,16 @@ printf 'APPL????' > "$app/Contents/PkgInfo"
 cp "$root/LICENSE" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$staging/"
 ln -s /Applications "$staging/Applications"
 
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  "$here/sign.sh" app "$app"
+fi
+
 mkdir -p "$out"
 dmg="$out/cupride-$version-$target.dmg"
 hdiutil create -quiet -volname "CuprIDE $version" -srcfolder "$staging" -ov -format UDZO "$dmg"
+
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  "$here/sign.sh" dmg "$dmg"
+fi
 
 echo "$dmg"

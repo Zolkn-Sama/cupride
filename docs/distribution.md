@@ -100,3 +100,84 @@ mainteneur, avec ses propres comptes (aucun jeton dans ce dépôt) :
   `brew audit --cask --strict cupride` et `brew install --cask cupride`.
 - **winget** : copier `winget/manifests/…` dans un fork de `microsoft/winget-pkgs`, vérifier avec
   `winget validate` et `winget install --manifest <dossier>`, puis ouvrir la pull request.
+
+## Signature
+
+Les binaires sont signés par la CI pour que macOS (Gatekeeper) et Windows (SmartScreen) ne les
+bloquent pas. Les certificats sont des **secrets du dépôt GitHub** (Settings → Secrets and
+variables → Actions) : aucun certificat, clé ni mot de passe n'est dans le dépôt. Sans ces
+secrets (forks, dépôt pas encore configuré), le workflow produit des binaires non signés et le
+signale par un avertissement.
+
+### macOS : signature et notarisation
+
+Ce qui est signé ([`packaging/macos/sign.sh`](../packaging/macos/sign.sh)) :
+
+1. le binaire `cupride`, avec le runtime renforcé et les droits de
+   [`entitlements.plist`](../packaging/macos/entitlements.plist) (compilation à la volée des
+   plugins WebAssembly), puis notarisé : l'archive `.tar.gz` contient ce binaire ;
+2. `CuprIDE.app`, puis l'image disque, notarisée puis agrafée (`stapler`) : Gatekeeper
+   l'accepte même hors ligne.
+
+Préparer les secrets, une fois par certificat (compte Apple Developer requis) :
+
+1. Créer un certificat **Developer ID Application** (Xcode → Settings → Accounts, ou
+   developer.apple.com), l'exporter depuis le Trousseau en `.p12` avec un mot de passe.
+2. Créer une clé d'API **App Store Connect** (Users and Access → Integrations → Keys, rôle
+   Developer) et télécharger le `.p8`.
+3. Renseigner les secrets :
+
+| Secret | Valeur |
+|---|---|
+| `MACOS_CERTIFICATE` | `base64 -i certificat.p12` |
+| `MACOS_CERTIFICATE_PASSWORD` | mot de passe du `.p12` |
+| `MACOS_SIGN_IDENTITY` | `Developer ID Application: Nom (EQUIPE)` (`security find-identity -v -p codesigning`) |
+| `MACOS_NOTARY_KEY` | `base64 -i AuthKey_XXXX.p8` |
+| `MACOS_NOTARY_KEY_ID` | identifiant de la clé (`XXXX`) |
+| `MACOS_NOTARY_ISSUER` | identifiant de l'émetteur (UUID affiché au-dessus des clés) |
+
+```sh
+gh secret set MACOS_CERTIFICATE < <(base64 -i certificat.p12)
+```
+
+Le certificat est importé dans un trousseau temporaire du runner, détruit avec lui.
+
+### Windows : signature du code
+
+Ce qui est signé ([`packaging/windows/sign.ps1`](../packaging/windows/sign.ps1)) : `cupride.exe`
+(dans l'archive et dans l'installateur), l'installateur et son programme de désinstallation
+(Inno Setup, directive `SignTool`). Les signatures sont horodatées (RFC 3161) : elles restent
+valables après l'expiration du certificat.
+
+Préparer les secrets : un certificat de signature de code (OV ou EV) exporté en `.pfx` avec sa
+clé privée.
+
+| Secret | Valeur |
+|---|---|
+| `WINDOWS_CERTIFICATE` | `[Convert]::ToBase64String([IO.File]::ReadAllBytes("certificat.pfx"))` |
+| `WINDOWS_CERTIFICATE_PASSWORD` | mot de passe du `.pfx` |
+
+Un certificat EV sur jeton matériel ou un service de signature en ligne (Azure Trusted
+Signing…) ne s'exporte pas en `.pfx` : il faut alors remplacer `sign.ps1 import` par la
+connexion à ce service, `sign.ps1 sign` restant l'unique point d'appel.
+
+### Vérifier une signature
+
+```sh
+# macOS
+codesign --verify --strict --verbose=2 /Applications/CuprIDE.app
+spctl --assess --type execute --verbose /Applications/CuprIDE.app   # « source=Notarized Developer ID »
+xcrun stapler validate cupride-X.Y.Z-aarch64-apple-darwin.dmg
+```
+
+```powershell
+# Windows
+Get-AuthenticodeSignature .\cupride.exe | Format-List Status, SignerCertificate
+```
+
+### Renouveler ou révoquer
+
+- Certificat expiré : en créer un nouveau et remplacer les secrets ; les binaires déjà publiés
+  restent valides grâce à l'horodatage.
+- Certificat compromis : le révoquer chez l'émetteur (Apple, autorité de certification), supprimer
+  les secrets, puis publier une nouvelle version signée avec un nouveau certificat.
