@@ -143,7 +143,7 @@ L'historique se consulte avec `notifications list`.
 | `left` | liste d'éléments | `["branch", "file", "modified", "keys", "diagnostic"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
 | `right` | liste d'éléments | `["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
 
-Éléments : `branch` (branche Git courante, ou identifiant du commit entre parenthèses si HEAD est
+Éléments : `profile` (profil actif, voir [Profils](#profils) ; rien sans profil), `branch` (branche Git courante, ou identifiant du commit entre parenthèses si HEAD est
 détachée ; rien hors d'un dépôt), `file` (nom du fichier), `modified` (● si modifié), `keys` (séquence de touches en
 cours, `ctrl+k …`), `selections` (nombre de curseurs, s'il y en a plusieurs), `position` (ligne et
 colonne, en caractères affichés, et taille de la sélection), `indent` (`Espaces : 4`,
@@ -197,6 +197,13 @@ seul moyen fiable de la mettre sur le bon écran), ou reste là où le composite
 (`compositor`). Dans les deux cas, une notification indique ce qui a été fait : la demande n'est
 jamais ignorée en silence. Sous X11 (y compris XWayland), Windows et macOS, la fenêtre est
 simplement centrée sur l'écran demandé.
+
+**Onglet détaché** : sous X11, Windows et macOS, un onglet glissé hors de sa fenêtre devient une
+nouvelle fenêtre sous le pointeur, ou rejoint le layout d'une autre fenêtre de CuprIDE s'il est
+lâché dessus. Sous Wayland, une application ne connaît ni la position de ses fenêtres ni celle
+du pointeur hors d'elles : l'onglet lâché dehors devient toujours une nouvelle fenêtre, placée par
+le compositeur (souvent au centre, ou à côté de la fenêtre d'origine) ; pour l'envoyer dans une
+fenêtre existante, utiliser `panel move --window N`.
 
 ### `[keys]`
 
@@ -420,6 +427,79 @@ Voir [l'API des plugins](plugins.md).
 |---|---|---|---|
 | `registry` | adresse ou dossier | registre officiel | Index des paquets : fichiers bruts d'un dépôt Git (`https://raw.githubusercontent.com/…/main`) ou dossier local. Voir [les paquets](packages.md). |
 | `suggestions` | booléen | `true` | À l'ouverture d'un projet, suggérer les paquets de langage de ses fichiers que l'IDE ne prend pas encore en charge. Rien n'est installé sans vous. |
+| `disabled` | liste de noms | `[]` | Paquets installés mais désactivés : ils ne sont pas chargés (un plugin est arrêté aussitôt, un jeu de raccourcis retiré). Sert surtout dans un [profil](#profils). |
+
+## Profils
+
+Un **profil** regroupe une configuration, des paquets actifs et des layouts nommés, pour passer
+d'un contexte de travail à un autre (« travail », « présentation », « perso »…).
+
+- `profile create <nom>` crée `profiles/<nom>/config.toml`, à côté de `config.toml`, et l'ouvre ;
+- `profile switch <nom>` l'active, aussitôt et pour les sessions suivantes ; `profile switch aucun`
+  revient à la configuration de l'utilisateur seule ; `profile list` les liste.
+
+Contenu d'un profil :
+
+| Élément | Où | Effet |
+|---|---|---|
+| Configuration | `profiles/<nom>/config.toml` | S'ajoute à `config.toml`, option par option, avant la configuration du projet (ordre : défaut, utilisateur, **profil**, projet). Rechargée à chaud. |
+| Paquets actifs | `[packages] disabled` de ce fichier | Les paquets listés ne sont pas chargés tant que le profil est actif. |
+| Layouts | dossier des données, `profiles/<nom>/layouts/` | `layout save` et `layout load` y rangent les layouts nommés du profil. |
+
+L'élément `profile` de la barre d'état (`[status_bar]`) affiche le profil actif.
+
+```toml
+# profiles/presentation/config.toml
+[font]
+size = 20
+
+[view]
+theme = "leuco"
+
+[packages]
+disabled = ["bibliotheque"]
+```
+
+## Script d'initialisation (`init.lua`)
+
+Pour automatiser ses habitudes sans écrire de plugin : un script **Lua 5.4** facultatif,
+`init.lua`, dans le même dossier que `config.toml`. Il est exécuté au démarrage, puis de
+nouveau dès qu'il change (rechargement à chaud : les raccourcis et les fonctions de l'ancienne
+version disparaissent). Lua est compilé avec CuprIDE : rien à installer.
+
+La table globale `cupride` donne accès à l'IDE :
+
+| Fonction | Effet |
+|---|---|
+| `cupride.execute(ligne)` | Exécute une commande de l'IDE (voir [commandes](commands.md)) ; renvoie son message, ou `nil`. Une commande qui échoue lève une erreur Lua (`pcall` pour la rattraper). |
+| `cupride.bind(touches, commande)` | Ajoute un raccourci. Il remplace celui par défaut et ceux des plugins ; ceux de `[keys]` restent prioritaires. |
+| `cupride.on(événement, fonction)` | Appelle `fonction(document)` à chaque événement : `opened`, `modified`, `saved`, `closed`, `focus`. `document` est une table `{ id, path, name, language }` (`path` absent pour un document sans fichier ; `nil` pour `focus` sans document actif). |
+| `cupride.notify(message [, niveau])` | Affiche une notification : `"info"` (par défaut), `"warning"`, `"error"`. |
+
+`cupride.execute` et `cupride.notify` ne sont disponibles que pendant l'exécution du script ou
+d'une fonction appelée sur un événement : toujours les appeler par `cupride.…`, sans les garder
+dans une variable.
+
+```lua
+-- init.lua
+cupride.bind("ctrl+alt+t", "terminal new")
+
+-- Markdown : retour à la ligne à l'ouverture.
+cupride.on("opened", function(doc)
+  if doc.language == "Markdown" then
+    cupride.execute("view wrap on")
+  end
+end)
+
+cupride.on("saved", function(doc)
+  cupride.notify("enregistré : " .. doc.name)
+end)
+```
+
+**Une erreur ne bloque jamais l'IDE** : erreur de syntaxe, commande inconnue, fonction qui
+échoue sur un événement ou boucle sans fin (arrêtée au bout de 2 secondes) sont signalées par une
+notification qui donne le fichier et la ligne ; ce qui a été déclaré avant l'erreur reste
+actif, et une fonction qui échoue reste abonnée.
 
 ## Fichier par défaut
 

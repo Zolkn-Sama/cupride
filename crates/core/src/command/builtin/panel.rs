@@ -168,6 +168,17 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
         ),
     )?;
 
+    registry.register(CommandDef::new(
+        "panel",
+        "detach",
+        "Détache le panneau actif dans une nouvelle fenêtre (comme en glissant son onglet hors de la fenêtre)",
+        |editor, _| {
+            let panel = editor.active_panel().ok_or(CommandError::NoActivePanel)?;
+            let window = editor.detach_panel(panel)?;
+            Ok(CommandOutput::message(format!("panneau détaché dans la fenêtre {window}")))
+        },
+    ))?;
+
     registry.register(
         CommandDef::new(
             "panel",
