@@ -2,7 +2,15 @@
 
 CuprIDE se configure avec un fichier texte TOML, versionnable avec ses dotfiles. La commande
 `config open` l'ouvre dans l'IDE ; s'il n'existe pas encore, il est prérempli avec toutes les
-options, commentées, avec leur valeur par défaut. `config reload` l'applique sans redémarrer.
+options, commentées, avec leur valeur par défaut.
+
+**Rechargement à chaud** : le fichier est surveillé ; dès qu'il change (enregistré dans CuprIDE
+ou dans un autre éditeur), il est relu et appliqué, sans redémarrer — thème, police, barre d'état,
+raccourcis, réglages des langages. Une notification le confirme. S'il est invalide (erreur de
+syntaxe TOML, valeur d'un mauvais type), **rien ne change** : la configuration en place reste
+appliquée, et une notification d'erreur donne le fichier, la ligne, la colonne et la raison. Au
+démarrage, un fichier invalide fait utiliser les valeurs par défaut. `config reload` force la
+relecture.
 
 ## Emplacement
 

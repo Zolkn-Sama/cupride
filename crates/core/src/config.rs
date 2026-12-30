@@ -759,6 +759,19 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+impl ConfigError {
+    /// Message d'un rechargement refusé : la configuration déjà appliquée reste en place.
+    pub fn kept(&self) -> String {
+        let mut error = self.clone();
+        error.message = format!(
+            "{}, configuration précédente conservée",
+            self.message
+                .trim_end_matches(", valeurs par défaut utilisées")
+        );
+        error.to_string()
+    }
+}
+
 /// Résultat du chargement : la configuration à utiliser, toujours présente, et les problèmes à
 /// signaler à l'utilisateur.
 #[derive(Debug, Clone, Default)]
