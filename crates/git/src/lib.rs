@@ -5,10 +5,13 @@
 //!   de travail : il est fait en arrière-plan par l'IDE, jamais pendant la frappe ;
 //! - [`Repository::head_text`] : contenu d'un fichier au dernier commit, base des marques de la
 //!   gouttière ;
+//! - [`Repository::stage_file`], [`Repository::stage_text`], [`Repository::unstage_file`] et
+//!   [`Repository::commit`] : préparer et valider un commit ;
 //! - [`diff`] : changements ligne par ligne entre deux textes ([`diff::hunks`]) et vues des
 //!   différences, unifiée ou côte à côte.
 
 pub mod diff;
+mod index;
 mod status;
 
 pub use status::{FileStatus, Head, Snapshot};
@@ -45,6 +48,9 @@ pub enum Error {
     /// Un objet (commit, arbre, contenu) n'a pas pu être lu.
     #[error("objet Git illisible : {0}")]
     Object(String),
+    /// Le commit n'a pas pu être créé.
+    #[error("commit impossible : {0}")]
+    Commit(String),
 }
 
 fn error<E: std::fmt::Display>(kind: fn(String) -> Error) -> impl FnOnce(E) -> Error {

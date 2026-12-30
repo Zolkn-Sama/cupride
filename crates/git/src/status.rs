@@ -87,12 +87,24 @@ pub struct Snapshot {
     head: Head,
     /// Fichiers changés, par chemin relatif au dossier de travail.
     files: BTreeMap<PathBuf, FileStatus>,
+    /// Changements indexés (index par rapport au dernier commit) : ce que validera un commit.
+    staged: BTreeMap<PathBuf, FileStatus>,
 }
 
 impl Snapshot {
     /// Instantané fait de toutes pièces (tests, plugins).
     pub fn new(root: PathBuf, head: Head, files: BTreeMap<PathBuf, FileStatus>) -> Self {
-        Self { root, head, files }
+        Self {
+            root,
+            head,
+            files,
+            staged: BTreeMap::new(),
+        }
+    }
+
+    /// Changements indexés (chemins relatifs), ce que validera un commit.
+    pub fn staged(&self) -> impl Iterator<Item = (&Path, FileStatus)> {
+        self.staged.iter().map(|(p, s)| (p.as_path(), *s))
     }
 
     /// Dossier de travail.
@@ -182,6 +194,7 @@ pub(crate) fn snapshot(repository: &Repository) -> Result<Snapshot, Error> {
             }
         }
     }
+    let staged = index.clone();
     for (path, status) in worktree {
         let combined = match index.get(&path) {
             Some(indexed) => indexed.combine(status),
@@ -193,6 +206,7 @@ pub(crate) fn snapshot(repository: &Repository) -> Result<Snapshot, Error> {
         root: repository.root.clone(),
         head,
         files: index,
+        staged,
     })
 }
 
