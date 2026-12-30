@@ -67,9 +67,10 @@ sha256sum -c SHA256SUMS --ignore-missing     # macOS : shasum -a 256 -c SHA256SU
 ```
 
 Sous Linux, il faut les bibliothèques de fenêtrage et de polices du système (`libxkbcommon`,
-Wayland ou X11, `fontconfig`), présentes sur un bureau habituel. Les binaires ne sont pas encore
-signés (DIST-04) : macOS les bloque au premier lancement (clic droit → Ouvrir, ou
-`xattr -d com.apple.quarantine cupride`), Windows SmartScreen demande une confirmation.
+Wayland ou X11, `fontconfig`), présentes sur un bureau habituel. Les binaires macOS sont signés
+et notarisés, ceux de Windows signés, dès que les certificats sont configurés dans la CI (voir
+[signature](docs/distribution.md#signature)) ; un binaire non signé est bloqué par macOS au
+premier lancement (clic droit → Ouvrir) et SmartScreen demande une confirmation.
 
 ## Prérequis
 
