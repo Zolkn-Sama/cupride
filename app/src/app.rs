@@ -1027,11 +1027,17 @@ impl App {
         true
     }
 
-    /// Bouton relâché pendant le glisser d'un onglet : le panneau est déplacé vers la cible.
+    /// Bouton relâché pendant le glisser d'un onglet : le panneau est déplacé vers la cible ;
+    /// lâché hors de la fenêtre, il rejoint une autre fenêtre ou en devient une.
     fn drop_tab(&mut self) {
         let Some(drag) = self.tab_drag.take() else {
             return;
         };
+        if drag.dragging && self.pointer_outside_window() {
+            self.drop_tab_outside(drag.panel);
+            self.request_redraw();
+            return;
+        }
         if let Some(target) = drag.target.filter(|_| drag.dragging) {
             let result = self
                 .editor
@@ -1041,6 +1047,87 @@ impl App {
             self.after_command(result, Instant::now());
         }
         self.request_redraw();
+    }
+
+    /// Le pointeur est hors de la fenêtre courante (glisser commencé dedans : le système continue
+    /// de lui envoyer la position).
+    fn pointer_outside_window(&self) -> bool {
+        let (x, y) = self.mouse_position;
+        let Some(state) = self.windows.get(&self.current) else {
+            return false;
+        };
+        let size = state.window.inner_size();
+        x < 0.0 || y < 0.0 || x >= size.width as f32 || y >= size.height as f32
+    }
+
+    /// Onglet lâché hors de sa fenêtre. Au-dessus d'une autre fenêtre de l'IDE, il rejoint son
+    /// layout, à l'endroit visé ; ailleurs, il devient une nouvelle fenêtre, sous le pointeur.
+    /// Sous Wayland, la position des fenêtres est inconnue : toujours une nouvelle fenêtre,
+    /// placée par le compositeur.
+    fn drop_tab_outside(&mut self, panel: PanelId) {
+        let (x, y) = self.mouse_position;
+        let origin = self
+            .windows
+            .get(&self.current)
+            .and_then(|s| s.window.inner_position().ok())
+            .filter(|_| !self.wayland);
+        let pointer = origin.map(|o| (o.x as f32 + x, o.y as f32 + y));
+        if let Some((gx, gy)) = pointer {
+            let other = self
+                .windows
+                .iter()
+                .filter(|(id, _)| **id != self.current)
+                .find_map(|(id, state)| {
+                    let position = state.window.inner_position().ok()?;
+                    let size = state.window.inner_size();
+                    let (lx, ly) = (gx - position.x as f32, gy - position.y as f32);
+                    let inside =
+                        lx >= 0.0 && ly >= 0.0 && lx < size.width as f32 && ly < size.height as f32;
+                    inside.then(|| (*id, state.views.drop_target(&self.editor, panel, lx, ly)))
+                });
+            if let Some((window, target)) = other {
+                let result = self
+                    .editor
+                    .move_panel_to_window(panel, window)
+                    .and_then(|()| match target {
+                        Some(target) => self
+                            .editor
+                            .move_panel(panel, target.anchor, target.placement)
+                            .map_err(Into::into),
+                        None => Ok(()),
+                    })
+                    .map(|()| CommandOutput::None);
+                self.after_command(result, Instant::now());
+                return;
+            }
+        }
+        let size = self
+            .windows
+            .get(&self.current)
+            .map(|s| s.window.inner_size());
+        let result = self.editor.detach_panel(panel).map(|window| {
+            if let (Some((gx, gy)), Some(size)) = (pointer, size) {
+                // L'onglet arrive sous le pointeur : coin de la fenêtre un peu au-dessus à gauche.
+                let offset = self
+                    .windows
+                    .get(&self.current)
+                    .map_or(40.0, |s| s.views.style().px(40.0));
+                self.editor.workspace_mut().set_geometry(
+                    window,
+                    WindowGeometry {
+                        monitor: None,
+                        x: (gx - offset) as i32,
+                        y: (gy - offset / 2.0) as i32,
+                        width: size.width,
+                        height: size.height,
+                        maximized: false,
+                        fullscreen: false,
+                    },
+                );
+            }
+            CommandOutput::None
+        });
+        self.after_command(result, Instant::now());
     }
 
     /// Clic du milieu sur un onglet : le ferme, comme `panel close`.
