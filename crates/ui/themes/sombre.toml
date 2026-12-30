@@ -18,6 +18,9 @@ list_selection = "#2f4466"
 info = "#6ca7f0"
 warning = "#e5c07b"
 error = "#e06c75"
+git_added = "#7ec27e"
+git_modified = "#6fa8dc"
+git_deleted = "#e06060"
 
 [syntax]
 comment = "#6a737d"

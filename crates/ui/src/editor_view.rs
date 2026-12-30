@@ -15,7 +15,7 @@ use cupride_core::text::TextBuffer;
 use cupride_render::text::{Buffer, Metrics, Shaping, Wrap, cosmic_text};
 use cupride_render::{Color, Frame, Layer, Quad, Rect, TextItem, TextSystem};
 
-use crate::gutter::{self, BreakpointMark, Gutter, GutterMarker, MARKER_LANE, NUMBER_GAP};
+use crate::gutter::{self, BreakpointMark, GitMark, Gutter, GutterMarker, MARKER_LANE, NUMBER_GAP};
 use crate::label::attrs;
 use crate::scroll::Scroll;
 use crate::theme::{SyntaxColors, Theme};
@@ -250,6 +250,8 @@ pub struct EditorView {
     gutter: Gutter,
     /// Marqueurs de la gouttière.
     markers: Vec<GutterMarker>,
+    /// Changements depuis le dernier commit.
+    git_marks: Vec<GitMark>,
     breakpoints: Vec<BreakpointMark>,
     /// Ligne où le programme débogué est arrêté, et sa couleur.
     execution_line: Option<(usize, Color)>,
@@ -323,6 +325,7 @@ impl EditorView {
             preedit: None,
             gutter: Gutter::default(),
             markers: Vec::new(),
+            git_marks: Vec::new(),
             breakpoints: Vec::new(),
             execution_line: None,
             highlights: Arc::default(),
@@ -1039,6 +1042,16 @@ impl EditorView {
         self.markers = markers;
     }
 
+    /// Remplace les marques des changements depuis le dernier commit.
+    pub fn set_git_marks(&mut self, marks: Vec<GitMark>) {
+        self.git_marks = marks;
+    }
+
+    /// Marques Git affichées (tests).
+    pub fn git_marks(&self) -> &[GitMark] {
+        &self.git_marks
+    }
+
     /// Largeur de la colonne des marqueurs.
     fn marker_lane(&self) -> f32 {
         (MARKER_LANE * self.scale).round()
@@ -1551,6 +1564,33 @@ impl EditorView {
             }
         }
         let width = (3.0 * self.scale).round().max(1.0);
+        // Changements Git : au bord gauche, à côté des diagnostics (centrés dans la colonne).
+        if !self.git_marks.is_empty() {
+            let deleted = (self.line_height() * 0.2).round().max(2.0);
+            for row in self.visible.clone() {
+                let line = self.line_of_row(row);
+                for mark in &self.git_marks {
+                    let rect = if mark.lines.contains(&line) {
+                        Rect::new(gutter.x, self.line_top(row), width, self.line_height())
+                    } else if mark.lines.is_empty()
+                        && mark.lines.start == line
+                        && row == self.first_row(line)
+                    {
+                        Rect::new(
+                            gutter.x,
+                            self.line_top(row) - deleted / 2.0,
+                            (lane * 0.6).round(),
+                            deleted,
+                        )
+                    } else {
+                        continue;
+                    };
+                    frame
+                        .quads
+                        .push(Quad::new(rect.intersect(&gutter), mark.color));
+                }
+            }
+        }
         for marker in self
             .markers
             .iter()
