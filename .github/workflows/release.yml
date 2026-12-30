@@ -116,7 +116,7 @@ jobs:
       - name: AppImage
         if: contains(matrix.target, 'linux')
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq desktop-file-utils
+          sudo apt-get update -qq && sudo apt-get install -y -qq desktop-file-utils librsvg2-bin
           packaging/linux/appimage.sh "${{ steps.archive.outputs.dir }}/cupride" \
             "${{ steps.version.outputs.version }}" "${{ matrix.target }}" packages
       - name: Image disque
