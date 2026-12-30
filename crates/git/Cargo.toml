@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 gix.workspace = true
+gix-fs.workspace = true
 similar.workspace = true
 thiserror.workspace = true
 
