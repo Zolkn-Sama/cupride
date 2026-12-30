@@ -517,6 +517,16 @@ erreur aussi (erreur), comme les avertissements de configuration et de fermeture
 | `keys list [filtre]` | Affiche les raccourcis actifs, triés par commande ; `*` marque ceux de la configuration. Avec un filtre, seulement ceux dont la commande ou les touches le contiennent. |
 | `keys describe <touches>` | Indique la commande exécutée par une combinaison (`mod+s`) ou une séquence (`"ctrl+k ctrl+w"`). |
 
+## `profile` — profils
+
+Voir [Profils](configuration.md#profils).
+
+| Commande | Description |
+|---|---|
+| `profile list` | Liste les profils ; `>` marque le profil actif (`aucun` : configuration de l'utilisateur seule). |
+| `profile create <nom>` | Crée le profil (`profiles/<nom>/config.toml`) et ouvre son fichier de configuration. |
+| `profile switch <nom>` | Active le profil, aussitôt et pour les sessions suivantes : sa configuration, ses paquets actifs et ses layouts nommés ; `aucun` désactive le profil. |
+
 ## `theme` — thèmes
 
 | Commande | Description |
