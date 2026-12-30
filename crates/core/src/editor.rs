@@ -100,6 +100,8 @@ pub struct Editor {
     pub(crate) debug: crate::debug::Debugger,
     /// Diagnostics des serveurs, par fichier.
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
+    /// Statut Git et changements des documents.
+    pub(crate) git: crate::git::Git,
     /// Propositions de complétion ouvertes.
     pub(crate) completion: Option<crate::completion::Completion>,
     /// Numéro de la dernière demande de complétion : les réponses plus anciennes sont ignorées.
@@ -233,6 +235,7 @@ impl Editor {
             lsp: crate::lsp::Lsp::default(),
             debug: crate::debug::Debugger::default(),
             diagnostics: crate::diagnostics::Diagnostics::default(),
+            git: crate::git::Git::default(),
             completion: None,
             completion_generation: 0,
             hover: None,

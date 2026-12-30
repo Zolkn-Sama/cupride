@@ -93,6 +93,12 @@ pub struct Theme {
     pub warning: Color,
     /// Erreur.
     pub error: Color,
+    /// Gouttière : lignes ajoutées depuis le dernier commit.
+    pub git_added: Color,
+    /// Gouttière : lignes modifiées depuis le dernier commit.
+    pub git_modified: Color,
+    /// Gouttière : lignes supprimées depuis le dernier commit.
+    pub git_deleted: Color,
     /// Coloration syntaxique.
     pub syntax: SyntaxColors,
 }
@@ -150,6 +156,9 @@ impl Theme {
             info: c("#8cb8d8"),
             warning: c("#e8c06c"),
             error: c("#f06c6c"),
+            git_added: c("#8fc98f"),
+            git_modified: c("#8cb8d8"),
+            git_deleted: c("#f06c6c"),
             syntax: SyntaxColors {
                 comment: c("#7d6b72"),
                 keyword: c("#f0889a"),
@@ -184,6 +193,9 @@ impl Theme {
             "info" => &mut self.info,
             "warning" => &mut self.warning,
             "error" => &mut self.error,
+            "git_added" => &mut self.git_added,
+            "git_modified" => &mut self.git_modified,
+            "git_deleted" => &mut self.git_deleted,
             _ => return None,
         })
     }

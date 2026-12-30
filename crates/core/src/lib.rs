@@ -31,6 +31,7 @@ pub mod disk;
 mod document;
 mod editor;
 pub mod events;
+pub mod git;
 pub mod indent;
 pub mod keymap;
 pub mod language;

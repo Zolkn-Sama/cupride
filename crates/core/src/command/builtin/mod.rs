@@ -10,6 +10,7 @@ mod explorer;
 mod file;
 mod folds;
 mod format;
+mod git;
 mod goto;
 mod hover;
 mod keys;
@@ -78,6 +79,7 @@ pub(crate) fn register_all(registry: &mut CommandRegistry) -> Result<(), Command
     goto::register(registry)?;
     refactor::register(registry)?;
     format::register(registry)?;
+    git::register(registry)?;
     Ok(())
 }
 

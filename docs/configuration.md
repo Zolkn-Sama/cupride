@@ -140,10 +140,11 @@ L'historique se consulte avec `notifications list`.
 
 | Option | Valeurs | Défaut | Effet |
 |---|---|---|---|
-| `left` | liste d'éléments | `["file", "modified", "keys", "diagnostic"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
+| `left` | liste d'éléments | `["branch", "file", "modified", "keys", "diagnostic"]` | Éléments à gauche de la barre d'état, dans l'ordre. |
 | `right` | liste d'éléments | `["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]` | Éléments à droite. |
 
-Éléments : `file` (nom du fichier), `modified` (● si modifié), `keys` (séquence de touches en
+Éléments : `branch` (branche Git courante, ou identifiant du commit entre parenthèses si HEAD est
+détachée ; rien hors d'un dépôt), `file` (nom du fichier), `modified` (● si modifié), `keys` (séquence de touches en
 cours, `ctrl+k …`), `selections` (nombre de curseurs, s'il y en a plusieurs), `position` (ligne et
 colonne, en caractères affichés, et taille de la sélection), `indent` (`Espaces : 4`,
 `Tabulations : 4`), `line_ending` (`LF`, `CRLF`),
@@ -373,7 +374,7 @@ keyword = "#ff5c8a"
 
 | Section | Couleurs |
 |---|---|
-| `[ui]` | `background`, `foreground`, `cursor`, `selection`, `current_line`, `line_number`, `line_number_active`, `panel`, `popup`, `border`, `accent`, `muted`, `list_selection`, `info`, `warning`, `error` |
+| `[ui]` | `background`, `foreground`, `cursor`, `selection`, `current_line`, `line_number`, `line_number_active`, `panel`, `popup`, `border`, `accent`, `muted`, `list_selection`, `info`, `warning`, `error`, `git_added`, `git_modified`, `git_deleted` (marques Git de la gouttière) |
 | `[syntax]` | `comment`, `keyword`, `string`, `number`, `constant`, `function`, `type`, `variable`, `operator`, `punctuation` |
 
 Les couleurs `[syntax]` colorent le code d'après son arbre syntaxique (Tree-sitter) : les
@@ -492,11 +493,12 @@ Voir [l'API des plugins](plugins.md).
 # error_timeout_ms = 8000
 
 [status_bar]
-# Éléments de la barre d'état, à gauche et à droite : "file" (nom du fichier), "modified"
+# Éléments de la barre d'état, à gauche et à droite : "branch" (branche Git), "file" (nom du
+# fichier), "modified"
 # (modifications non enregistrées), "keys" (séquence de touches en cours), "selections" (nombre
 # de curseurs), "position" (ligne et colonne), "indent" (tabulations ou espaces), "line_ending",
 # "encoding", "language".
-# left = ["file", "modified", "keys", "diagnostic"]
+# left = ["branch", "file", "modified", "keys", "diagnostic"]
 # right = ["diagnostics", "selections", "position", "indent", "line_ending", "encoding", "language"]
 
 [tabs]

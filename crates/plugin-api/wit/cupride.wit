@@ -6,7 +6,7 @@
 /// renvoie `error::denied`, jamais un plantage.
 ///
 /// Version : voir `docs/plugins.md` pour les règles de compatibilité.
-package cupride:plugin@0.1.0;
+package cupride:plugin@0.2.0;
 
 /// Types communs à toutes les interfaces.
 interface types {
@@ -215,12 +215,29 @@ interface ui {
 interface files {
     use types.{error};
 
+    /// État Git d'un fichier depuis le dernier commit. Pour un dossier : le plus important de
+    /// ceux des fichiers qu'il contient.
+    enum git-status {
+        /// Nouveau, jamais indexé.
+        untracked,
+        /// Ajouté à l'index.
+        added,
+        /// Modifié.
+        modified,
+        /// Supprimé.
+        deleted,
+        /// En conflit de fusion.
+        conflicted,
+    }
+
     /// Entrée d'un dossier.
     record entry {
         name: string,
         directory: bool,
         /// Ignorée par `.gitignore`, `.ignore` ou les exclusions de Git.
         ignored: bool,
+        /// État Git, absent si l'entrée n'a pas changé ou si le projet n'est pas un dépôt.
+        git: option<git-status>,
     }
 
     /// Dossier du projet ouvert, s'il y en a un.
@@ -310,6 +327,9 @@ interface guest {
         files-changed(list<string>),
         /// L'IDE demande de montrer ce fichier ou ce dossier (`explorer reveal`).
         reveal(string),
+        /// Le statut Git du projet a changé (fichiers, branche) : relire les entrées
+        /// (`files.list-dir`).
+        git-changed,
     }
 
     /// Premier appel, au chargement du plugin : enregistrer ses commandes et ses panneaux.

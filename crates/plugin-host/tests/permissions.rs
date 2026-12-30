@@ -52,7 +52,7 @@ fn presse_papiers_accorde_puis_revoque() {
         Arc::new(Mutex::new(Box::new(Memory::default())));
     host.set_clipboard(Arc::clone(&clipboard));
     let imports = format!(
-        "{NOTIFY} (import \"cm32p2|cupride:plugin/clipboard@0.1\" \"write-text\" (func $write (param i32 i32 i32)))"
+        "{NOTIFY} (import \"cm32p2|cupride:plugin/clipboard@0.2\" \"write-text\" (func $write (param i32 i32 i32)))"
     );
     let run = format!("i32.const 1024 i32.const 5 i32.const 64 call $write {REPORT}");
     let data = format!(r#"(data (i32.const 1024) "copie") {REPORT_DATA}"#);
@@ -64,7 +64,7 @@ fn presse_papiers_accorde_puis_revoque() {
     });
     let name = host
         .load_bytes(
-            manifest_with("copieur", "0.1.0", "[permissions]\nclipboard = true\n"),
+            manifest_with("copieur", "0.2.0", "[permissions]\nclipboard = true\n"),
             &bytes,
         )
         .unwrap();
@@ -93,7 +93,7 @@ fn permission_accordee_mais_non_declaree() {
     grants.grant("discret", [Permission::Clipboard]);
     host.set_grants(grants);
     let imports = format!(
-        "{NOTIFY} (import \"cm32p2|cupride:plugin/clipboard@0.1\" \"read-text\" (func $read (param i32)))"
+        "{NOTIFY} (import \"cm32p2|cupride:plugin/clipboard@0.2\" \"read-text\" (func $read (param i32)))"
     );
     let run = format!("i32.const 64 call $read {REPORT}");
     let bytes = component(&Guest {
@@ -102,7 +102,7 @@ fn permission_accordee_mais_non_declaree() {
         data: REPORT_DATA,
         ..Guest::default()
     });
-    host.load_bytes(manifest("discret", "0.1.0"), &bytes)
+    host.load_bytes(manifest("discret", "0.2.0"), &bytes)
         .unwrap();
     host.run_command("discret", "x", &[]).unwrap();
     assert_eq!(reports(&mut host), ["!refusé"]);
@@ -111,7 +111,7 @@ fn permission_accordee_mais_non_declaree() {
 /// Plugin dont la commande lit le fichier passé en premier argument.
 fn reader() -> Vec<u8> {
     let imports = format!(
-        "{NOTIFY} (import \"cm32p2|cupride:plugin/files@0.1\" \"read\" (func $read (param i32 i32 i32)))"
+        "{NOTIFY} (import \"cm32p2|cupride:plugin/files@0.2\" \"read\" (func $read (param i32 i32 i32)))"
     );
     // Arguments : liste de (ptr, len) à l'adresse du 3e paramètre.
     let run = format!(
@@ -141,7 +141,7 @@ fn fichiers_dans_la_portee_seulement() {
         .load_bytes(
             manifest_with(
                 "lecteur",
-                "0.1.0",
+                "0.2.0",
                 "[permissions]\nfiles = [{ path = \"${project}\" }]\n",
             ),
             &reader(),
@@ -183,7 +183,7 @@ fn ecriture_sans_permission_d_ecriture() {
         ..PathVars::default()
     });
     let imports = format!(
-        "{NOTIFY} (import \"cm32p2|cupride:plugin/files@0.1\" \"write\" (func $write (param i32 i32 i32 i32 i32)))"
+        "{NOTIFY} (import \"cm32p2|cupride:plugin/files@0.2\" \"write\" (func $write (param i32 i32 i32 i32 i32)))"
     );
     let run = format!(
         "i32.const 1024 i32.const 7 i32.const 1040 i32.const 1 i32.const 64 call $write {REPORT}"
@@ -200,7 +200,7 @@ fn ecriture_sans_permission_d_ecriture() {
         .load_bytes(
             manifest_with(
                 "ecrivain",
-                "0.1.0",
+                "0.2.0",
                 "[permissions]\nfiles = [{ path = \"${project}\" }]\n",
             ),
             &bytes,
@@ -231,8 +231,8 @@ fn documents_et_commandes() {
     });
     let imports = format!(
         "{NOTIFY}
-         (import \"cm32p2|cupride:plugin/documents@0.1\" \"apply\" (func $apply (param i64 i64 i32 i32 i32)))
-         (import \"cm32p2|cupride:plugin/commands@0.1\" \"execute\" (func $execute (param i32 i32 i32)))"
+         (import \"cm32p2|cupride:plugin/documents@0.2\" \"apply\" (func $apply (param i64 i64 i32 i32 i32)))
+         (import \"cm32p2|cupride:plugin/commands@0.2\" \"execute\" (func $execute (param i32 i32 i32)))"
     );
     let run = format!(
         "(call $apply (i64.const 7) (i64.const 3) (i32.const 0) (i32.const 0) (i32.const 64)) {REPORT} drop
@@ -249,7 +249,7 @@ fn documents_et_commandes() {
         .load_bytes(
             manifest_with(
                 "editeur",
-                "0.1.0",
+                "0.2.0",
                 "[permissions]\ndocuments = \"write\"\ncommands = true\n",
             ),
             &bytes,
@@ -287,7 +287,7 @@ interface sockets {
 }
 
 world plugin-reseau {
-    include cupride:plugin/plugin@0.1.0;
+    include cupride:plugin/plugin@0.2.0;
     import sockets;
 }
 "#;
@@ -301,7 +301,7 @@ world plugin-reseau {
     let mut host = host();
     let error = host
         .load_bytes(
-            manifest_with("espion", "0.1.0", "[permissions]\nnetwork = true\n"),
+            manifest_with("espion", "0.2.0", "[permissions]\nnetwork = true\n"),
             &bytes,
         )
         .unwrap_err();

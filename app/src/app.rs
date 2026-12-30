@@ -56,6 +56,7 @@ use pickers::PickerKind;
 
 use crate::close::{CloseDecision, CloseGuard};
 use crate::file_index::{AppEvent, FileIndex};
+use crate::git_worker::GitWorker;
 use crate::input;
 use crate::latency::LatencyStats;
 use crate::project_worker::ProjectWorker;
@@ -211,6 +212,10 @@ pub(crate) struct App {
     last_replacement: String,
     /// Recherche dans le projet, en arrière-plan.
     project_search: ProjectWorker,
+    /// Statut Git en arrière-plan.
+    git: GitWorker,
+    /// Génération Git déjà affichée.
+    git_shown: u64,
     /// Dernière copie des documents non enregistrés.
     last_backup: Instant,
     /// Occurrences surlignées, partagées par les vues : (document, révision, occurrences).
@@ -356,6 +361,8 @@ impl App {
             search_jump: false,
             last_replacement: String::new(),
             project_search: ProjectWorker::default(),
+            git: GitWorker::default(),
+            git_shown: 0,
             last_backup: Instant::now(),
             highlights: None,
             file_index: FileIndex::default(),
@@ -636,6 +643,7 @@ impl App {
             self.refresh_highlights();
         }
         self.sync_config();
+        self.sync_git();
         self.update_primary_selection();
         self.blink.reset(Instant::now());
         self.pending_input.get_or_insert(start);
@@ -715,6 +723,35 @@ impl App {
             let message = format!("thème « {} » rechargé", self.theme_id);
             tracing::info!("{message}");
             self.editor.notify(Level::Info, message);
+        }
+    }
+
+    /// Git : blocs de changements des documents modifiés, et statut recalculé en arrière-plan
+    /// quand le noyau le demande.
+    fn sync_git(&mut self) {
+        self.editor.sync_git();
+        if let Some(request) = self.editor.take_git_request() {
+            let proxy = self.proxy.clone();
+            if let Some(update) = self.git.start(request, move || {
+                let _ = proxy.send_event(AppEvent::Git);
+            }) {
+                self.editor.apply_git(update);
+            }
+        }
+        let generation = self.editor.git().generation();
+        if generation != self.git_shown {
+            self.git_shown = generation;
+            self.plugin_git_changed();
+            self.redraw_all();
+        }
+    }
+
+    /// Le statut Git calculé en arrière-plan est arrivé.
+    fn git_done(&mut self) {
+        if let Some(update) = self.git.take() {
+            self.editor.apply_git(update);
+            // Une demande arrivée pendant le calcul part maintenant.
+            self.sync_git();
         }
     }
 
@@ -1940,6 +1977,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::Terminal => self.poll_terminals(),
             AppEvent::Packages => self.packages_done(),
+            AppEvent::Git => self.git_done(),
             AppEvent::SyntaxParsed => {
                 if self.editor.poll_syntax() {
                     self.redraw_all();
@@ -1955,6 +1993,9 @@ impl ApplicationHandler<AppEvent> for App {
                 self.theme_files_changed(&changed);
                 // Documents dont le fichier a changé : rechargés, ou conflit signalé.
                 self.editor.check_disk(Some(&changed));
+                if changed.iter().any(|p| cupride_core::git::affects_status(p)) {
+                    self.editor.request_git_refresh();
+                }
                 self.after_any_command(Instant::now());
                 for state in self.windows.values_mut() {
                     for view in state.views.views_mut() {
@@ -2072,6 +2113,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.focused = true;
                 // Au retour dans l'IDE, les fichiers ont pu changer sans que rien ne le signale.
                 self.editor.check_disk(None);
+                self.editor.request_git_refresh();
                 self.after_any_command(Instant::now());
                 self.enter_window(id);
                 self.blink.reset(Instant::now());
@@ -2138,6 +2180,14 @@ impl ApplicationHandler<AppEvent> for App {
         // Thèmes de l'utilisateur : rechargés à chaud.
         if let Some(dir) = self.themes_dir().filter(|d| d.is_dir()) {
             watched.insert(dir);
+        }
+        // Dossier `.git` du dépôt (HEAD, index) : un commit, un changement de branche ou un
+        // `git add` dans un terminal mettent le statut Git à jour.
+        if let Some(repository) = self.editor.git().repository() {
+            let dir = repository.root().join(".git");
+            if dir.is_dir() {
+                watched.insert(dir);
+            }
         }
         // Plugins en développement ([plugins] paths) : rechargés à chaud.
         watched.extend(self.plugin_watched_dirs());

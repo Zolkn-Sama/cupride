@@ -123,28 +123,37 @@ pub(super) fn register(registry: &mut CommandRegistry) -> Result<(), CommandErro
         },
     ))?;
 
-    registry.register(CommandDef::new(
-        "file",
-        "compare",
-        "Ouvre les différences entre le fichier sur le disque (-) et le document actif (+)",
-        |editor, _| {
-            let (_, document) = active(editor)?;
-            let name = document.display_name();
-            let disk = document.disk_text().ok_or_else(|| {
-                CommandError::Failed(format!("« {name} » : fichier illisible ou absent"))
-            })?;
-            let diff = crate::disk::compare(&name, &disk, &document.buffer().to_text());
-            if diff.is_empty() {
-                return Ok(CommandOutput::message(format!(
-                    "« {name} » : aucune différence"
-                )));
-            }
-            editor.insert_document(crate::Document::from_text(&diff));
-            Ok(CommandOutput::message(format!(
-                "différences de « {name} » : - disque, + éditeur"
-            )))
-        },
-    ))?;
+    registry.register(
+        CommandDef::new(
+            "file",
+            "compare",
+            "Ouvre les différences entre le fichier sur le disque (-) et le document actif (+)",
+            |editor, args| {
+                let (_, document) = active(editor)?;
+                let name = document.display_name();
+                let disk = document.disk_text().ok_or_else(|| {
+                    CommandError::Failed(format!("« {name} » : fichier illisible ou absent"))
+                })?;
+                let diff = super::git::render_diff(
+                    &format!("{name} (disque)"),
+                    &format!("{name} (éditeur)"),
+                    &disk,
+                    &document.buffer().to_text(),
+                    args.get_flag("side-by-side"),
+                );
+                if diff.is_empty() {
+                    return Ok(CommandOutput::message(format!(
+                        "« {name} » : aucune différence"
+                    )));
+                }
+                editor.insert_document(crate::Document::from_text(&diff));
+                Ok(CommandOutput::message(format!(
+                    "différences de « {name} » : - disque, + éditeur"
+                )))
+            },
+        )
+        .arg(super::git::side_by_side_arg()),
+    )?;
 
     registry.register(
         CommandDef::new(
