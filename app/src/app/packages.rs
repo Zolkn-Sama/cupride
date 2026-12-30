@@ -49,6 +49,8 @@ pub(crate) struct Packages {
     pub(super) keymaps: Vec<(String, String)>,
     /// Versions retirées du registre déjà signalées.
     warned: BTreeSet<(String, Version)>,
+    /// Les paquets installés au démarrage sont déjà branchés : les suivants sont annoncés.
+    started: bool,
 }
 
 impl std::fmt::Debug for Packages {
@@ -70,6 +72,7 @@ impl Packages {
             loaded: BTreeMap::new(),
             keymaps: Vec::new(),
             warned: BTreeSet::new(),
+            started: false,
         }
     }
 }
@@ -620,6 +623,7 @@ impl App {
             self.packages.loaded.remove(name);
         }
         let mut keymaps = Vec::new();
+        let mut themes = Vec::new();
         for package in &installed {
             let m = &package.manifest;
             if m.kind == Kind::Keymap
@@ -653,6 +657,7 @@ impl App {
                         {
                             self.editor.notify(Level::Warning, problem);
                         }
+                        themes.push(m.name.to_lowercase());
                     }
                 }
                 Kind::Language => self.load_package_language(package),
@@ -663,6 +668,26 @@ impl App {
                 .insert(m.name.clone(), (m.kind, m.version.clone()));
         }
         self.packages.keymaps = keymaps;
+        if !themes.is_empty() {
+            // Thèmes des paquets : choisissables comme les autres.
+            self.editor
+                .set_themes(self.themes.ids().map(ToOwned::to_owned).collect());
+            // Thème de la configuration fourni par un paquet, chargé après le démarrage.
+            if themes.contains(&self.theme_id) {
+                self.apply_theme();
+            }
+            if std::mem::replace(&mut self.packages.started, true) {
+                for theme in &themes {
+                    self.editor.notify(
+                        Level::Info,
+                        format!(
+                            "thème « {theme} » installé : « theme preview {theme} » pour l'essayer"
+                        ),
+                    );
+                }
+            }
+        }
+        self.packages.started = true;
         self.refresh_catalog();
         for name in granted {
             self.plugin_action(cupride_core::PluginAction::Grant(name.clone()));

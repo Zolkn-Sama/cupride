@@ -119,7 +119,7 @@ indent_width = 2
 | `cursor_blink_ms` | entier, de 50 à 5000 | `530` | Demi-période du clignotement, en millisecondes. |
 | `highlight_current_line` | `true`, `false` | `true` | Surligne la ligne du curseur principal. |
 | `line_numbers` | `"absolute"`, `"relative"`, `"off"` | `"absolute"` | Numéros de ligne dans la gouttière. `relative` : distance à la ligne du curseur, et numéro réel sur cette ligne. Avec `off`, la colonne des marqueurs (diagnostics, Git, points d'arrêt) reste réservée. |
-| `theme` | identifiant de thème | `"padparadscha"` | Thème de couleurs : `padparadscha`, `clair`, `sombre`, ou un thème de l'utilisateur (voir [Thèmes](#thèmes)). |
+| `theme` | identifiant de thème | `"padparadscha"` | Thème de couleurs : `padparadscha`, `rubis`, `saphir`, `leuco`, `clair`, `sombre`, un thème de l'utilisateur ou d'un paquet (voir [Thèmes](#thèmes)). |
 | `wrap` | `true`, `false` | `false` | Retour à la ligne visuel : une ligne plus large que la zone continue sur les rangées suivantes, coupée de préférence après une espace ; le fichier n'est pas modifié. Désactivé pour les fichiers de plus de 4 Mo. `view wrap` le bascule pour la session. |
 | `whitespace` | `true`, `false` | `false` | Espaces (points) et tabulations (traits) visibles. |
 | `line_endings` | `true`, `false` | `false` | Fins de ligne visibles. |
@@ -331,8 +331,27 @@ configuration), `keys describe <touches>` la commande d'une combinaison.
 
 ## Thèmes
 
-Thèmes intégrés : **Padparadscha** (par défaut, sombre), **Clair** et **Sombre**. `theme list`
-les liste, `theme set <nom>` change de thème pour la session ; `[view] theme` le garde.
+Thèmes officiels, intégrés, nommés d'après les variétés de corindon :
+
+| Thème | Style |
+|---|---|
+| **Padparadscha** (`padparadscha`, par défaut) | Saphir rose-orangé sur fond sombre |
+| **Rubis** (`rubis`) | Rouge rubis sur fond sombre et chaud |
+| **Saphir** (`saphir`) | Bleu saphir sur fond nuit |
+| **Leuco** (`leuco`) | Leucosaphir, le corindon incolore : clair et neutre |
+
+**Clair** et **Sombre** restent disponibles. `theme list` liste tous les thèmes, `theme set <nom>`
+change de thème pour la session ; `[view] theme` le garde. `theme preview <nom>` l'essaie
+seulement : `theme set` le garde, `theme cancel` revient au thème d'avant (même après plusieurs
+aperçus).
+
+**Thèmes en paquets** : un paquet de type `theme` (voir [paquets](packages.md)) s'installe avec
+`pkg install <nom>` ou depuis la bibliothèque ; une notification propose alors
+`theme preview <nom>` pour l'essayer avant de le choisir. Son identifiant est le nom du paquet.
+
+**Rechargement à chaud** : un thème du dossier `themes/` modifié est relu aussitôt ; si c'est le
+thème en cours, l'interface change sans redémarrer. Un fichier invalide est signalé et l'ancienne
+version du thème reste.
 
 Un thème de l'utilisateur est un fichier `.toml` du dossier `themes/`, à côté de `config.toml` ;
 son identifiant est le nom du fichier sans l'extension (`themes/rubis.toml` → `rubis`). Chaque

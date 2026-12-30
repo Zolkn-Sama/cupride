@@ -1,0 +1,32 @@
+# Leuco : le leucosaphir, corindon incolore ; un thème clair et neutre.
+name = "Leuco"
+
+[ui]
+background = "#f8f8f7"
+foreground = "#26292e"
+cursor = "#4a5a6a"
+selection = "#8fa3b844"
+current_line = "#eeeeec"
+line_number = "#a3a7ad"
+line_number_active = "#4a5a6a"
+panel = "#efefed"
+popup = "#ffffff"
+border = "#d9dadb"
+accent = "#4a6a8a"
+muted = "#6f757d"
+list_selection = "#dde3ea"
+info = "#2f6fa8"
+warning = "#996600"
+error = "#c0392b"
+
+[syntax]
+comment = "#8a8f96"
+keyword = "#5a4a9a"
+string = "#4f7a28"
+number = "#a8551e"
+constant = "#a8551e"
+function = "#2f5f8a"
+type = "#7a4f2a"
+variable = "#26292e"
+operator = "#55606b"
+punctuation = "#6f757d"

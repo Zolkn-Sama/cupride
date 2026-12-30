@@ -75,6 +75,8 @@ pub struct Editor {
     config_loaded: bool,
     /// Réglages du projet qui lancent des programmes, ignorés faute d'avoir été acceptés.
     untrusted: Option<String>,
+    /// Thème d'avant l'aperçu en cours (`theme preview`), rétabli par `theme cancel`.
+    pub(crate) theme_preview: Option<String>,
     /// Dossier des données (sessions, layouts, historique des commandes).
     data_dir: Option<PathBuf>,
     /// Dossier des layouts nommés (un sous-dossier par projet).
@@ -212,6 +214,7 @@ impl Editor {
             config_path: None,
             config_loaded: false,
             untrusted: None,
+            theme_preview: None,
             data_dir: None,
             layouts_dir: None,
             events: EventBus::new(),

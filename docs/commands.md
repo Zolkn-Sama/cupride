@@ -494,6 +494,8 @@ erreur aussi (erreur), comme les avertissements de configuration et de fermeture
 | Commande | Description |
 |---|---|
 | `theme set <nom>` | Change de thème pour la session (`[view] theme` dans la configuration pour le garder). Un nom inconnu est refusé, avec le nom le plus proche. |
+| `theme preview <nom>` | Essaie un thème sans le choisir : `theme set` le garde, `theme cancel` revient au thème d'avant le premier aperçu. |
+| `theme cancel` | Termine l'aperçu : rétablit le thème d'avant. |
 | `theme list` | Liste les thèmes disponibles ; `>` marque le thème en cours. |
 
 ## `window` — fenêtres
