@@ -198,6 +198,13 @@ seul moyen fiable de la mettre sur le bon écran), ou reste là où le composite
 jamais ignorée en silence. Sous X11 (y compris XWayland), Windows et macOS, la fenêtre est
 simplement centrée sur l'écran demandé.
 
+**Onglet détaché** : sous X11, Windows et macOS, un onglet glissé hors de sa fenêtre devient une
+nouvelle fenêtre sous le pointeur, ou rejoint le layout d'une autre fenêtre de CuprIDE s'il est
+lâché dessus. Sous Wayland, une application ne connaît ni la position de ses fenêtres ni celle
+du pointeur hors d'elles : l'onglet lâché dehors devient toujours une nouvelle fenêtre, placée par
+le compositeur (souvent au centre, ou à côté de la fenêtre d'origine) ; pour l'envoyer dans une
+fenêtre existante, utiliser `panel move --window N`.
+
 ### `[keys]`
 
 Raccourcis : `"touches" = "ligne de commande"`. Ils s'ajoutent aux raccourcis par défaut et les
