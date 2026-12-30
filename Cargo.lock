@@ -1000,7 +1000,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shlex",
- "similar",
  "slotmap",
  "strsim",
  "tempfile",

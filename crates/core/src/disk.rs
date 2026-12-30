@@ -86,16 +86,6 @@ impl Editor {
     }
 }
 
-/// Différences entre le fichier sur le disque et le document : format unifié, lignes `-` du
-/// disque, `+` de l'éditeur.
-pub fn compare(name: &str, disk: &str, editor: &str) -> String {
-    similar::TextDiff::from_lines(disk, editor)
-        .unified_diff()
-        .context_radius(3)
-        .header(&format!("{name} (disque)"), &format!("{name} (éditeur)"))
-        .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -146,6 +136,12 @@ mod tests {
         let compared = e.active_document().unwrap().buffer().to_text();
         assert!(compared.contains("-deux, modifié ailleurs"), "{compared}");
         assert!(compared.contains("+ici deux"), "{compared}");
+        // La même vue côte à côte que les différences Git.
+        e.set_active(doc_b);
+        e.execute("file compare --side-by-side").unwrap();
+        let compared = e.active_document().unwrap().buffer().to_text();
+        assert!(compared.contains("deux, modifié ailleurs"), "{compared}");
+        assert!(compared.contains("│ +"), "{compared}");
         e.set_active(doc_b);
         e.execute("file keep").unwrap();
         e.execute("file save").unwrap();
