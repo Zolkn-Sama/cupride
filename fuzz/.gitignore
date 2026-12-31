@@ -1,0 +1,5 @@
+# Produits de cargo-fuzz : seuls les cibles et le Cargo.lock sont suivis
+/target
+/corpus
+/artifacts
+/coverage

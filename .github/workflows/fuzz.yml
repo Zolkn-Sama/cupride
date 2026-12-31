@@ -1,0 +1,44 @@
+name: Fuzzing
+
+# Fuzzing (cargo-fuzz, libFuzzer) de la rope, de la ligne de commande, du transport LSP et du
+# manifeste de paquet : 10 minutes par cible chaque lundi et à la demande, jamais à chaque PR.
+# Un plantage fait échouer le workflow et l'entrée fautive est publiée en artefact : elle devient
+# un test de régression dans la crate concernée. Voir CONTRIBUTING.md#tests.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: Fuzzing (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [rope, command_line, lsp_transport, package_manifest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Fuzzing
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=600 -rss_limit_mb=2048
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

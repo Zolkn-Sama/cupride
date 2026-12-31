@@ -1,0 +1,50 @@
+# Fuzzing des entrées de CuprIDE (cargo-fuzz, libFuzzer). Hors du workspace : demande nightly.
+# Voir CONTRIBUTING.md#tests.
+[package]
+name = "cupride-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "1.4", features = ["derive"] }
+libfuzzer-sys = "0.4"
+cupride-core = { path = "../crates/core" }
+cupride-lsp = { path = "../crates/lsp" }
+cupride-pkg = { path = "../crates/pkg" }
+cupride-text = { path = "../crates/text" }
+
+# Crate à part : le workspace racine ne l'inclut pas.
+[workspace]
+
+[[bin]]
+name = "rope"
+path = "fuzz_targets/rope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "command_line"
+path = "fuzz_targets/command_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp_transport"
+path = "fuzz_targets/lsp_transport.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package_manifest"
+path = "fuzz_targets/package_manifest.rs"
+test = false
+doc = false
+bench = false
