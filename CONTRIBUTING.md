@@ -31,6 +31,14 @@ cargo deny check
   `cargo test --workspace`. Un nouveau parcours utilisateur y ajoute son scénario.
 - **Tests qui demandent un outil externe** (adaptateur de débogage, réseau) : marqués
   `#[ignore = "raison"]`, lancés avec `cargo test -p <crate> -- --ignored`.
+- **Fuzzing** (`cargo-fuzz`, demande nightly) : la crate [`fuzz/`](fuzz/), hors du workspace,
+  soumet à des entrées aléatoires la rope (comparée à `StringBuffer`, invariants vérifiés), la
+  ligne de commande, le transport LSP et le manifeste de paquet. Liste des cibles :
+  `cargo +nightly fuzz list` ; lancement : `cargo +nightly fuzz run <cible> -- -max_total_time=60`.
+  Le workflow `fuzz.yml` passe 10 minutes sur chaque cible tous les lundis. Un plantage laisse
+  l'entrée fautive dans `fuzz/artifacts/<cible>/` (ou dans l'artefact du workflow) : la réduire
+  avec `cargo +nightly fuzz tmin <cible> <fichier>`, corriger, puis **ajouter ce cas comme test
+  unitaire** dans la crate concernée, pour qu'il tourne avec `cargo test --workspace`.
 - **Performances** : `cupride-perf` (voir [`docs/perf.md`](docs/perf.md#suivi-continu)) et les
   benchmarks `cargo bench -p <crate>`. Pour analyser un problème : profil `profiling`, flamegraph,
   Tracy (feature `tracy` de `cupride-app`) et heaptrack, voir
