@@ -132,3 +132,24 @@ impl Panel {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn type_de_panneau() {
+        let editor = PanelKind::new(PanelKind::EDITOR);
+        assert!(editor.is_editor());
+        assert_eq!(editor.to_string(), "editor");
+        assert!(!PanelKind::new(PanelKind::EXPLORER).is_editor());
+    }
+
+    #[test]
+    fn etat_brut() {
+        let mut panel = Panel::new(PanelId::new(1), PanelKind::new(PanelKind::EDITOR));
+        assert!(panel.state().is_null());
+        panel.set_state(serde_json::json!({ "line": 3 }));
+        assert_eq!(panel.state(), &serde_json::json!({ "line": 3 }));
+    }
+}

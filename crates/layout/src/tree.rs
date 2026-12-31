@@ -828,7 +828,7 @@ impl LayoutTree {
                     let sum: f32 = split.children.iter().map(|c| c.weight).sum();
                     split.children.len() >= 2
                         && parent != Some(split.axis)
-                        && (sum - 1.0).abs() < 1e-3
+                        && sums_to_one(sum)
                         && split
                             .children
                             .iter()
@@ -843,12 +843,29 @@ impl LayoutTree {
         check(&self.root, true, None, &mut HashSet::new())
     }
 
+    /// Arbre d'une seule zone, sans réparation : pour tester la validation d'un workspace.
+    #[cfg(test)]
+    pub(crate) fn unchecked_tabs(panels: Vec<PanelId>, active: usize) -> Self {
+        Self {
+            root: Node::Tabs(TabGroup {
+                panels,
+                active,
+                preview: None,
+            }),
+        }
+    }
+
     /// Rétablit les invariants : zones vides retirées, splits simplifiés et aplatis, poids
     /// corrigés, doublons retirés.
     fn normalize(&mut self) {
         let root = std::mem::replace(&mut self.root, Node::Tabs(TabGroup::default()));
         self.root = normalize(root, &mut HashSet::new()).unwrap_or(Node::Tabs(TabGroup::default()));
     }
+}
+
+/// La somme des poids d'un split vaut-elle 1, aux erreurs d'arrondi près ?
+fn sums_to_one(sum: f32) -> bool {
+    (sum - 1.0).abs() < 1e-3
 }
 
 /// Donne la part `first` (entre 0 et 1) de la place des enfants `a` et `b` à `a`, le reste à
@@ -875,10 +892,7 @@ fn normalize(node: Node, seen: &mut HashSet<PanelId>) -> Option<Node> {
             if group.panels.is_empty() {
                 return None;
             }
-            group.active = active
-                .and_then(|a| group.index_of(a))
-                .unwrap_or(0)
-                .min(group.panels.len() - 1);
+            group.active = active.and_then(|a| group.index_of(a)).unwrap_or(0);
             if group.preview.is_some_and(|p| !group.contains(p)) {
                 group.preview = None;
             }
@@ -895,11 +909,11 @@ fn normalize(node: Node, seen: &mut HashSet<PanelId>) -> Option<Node> {
                 let weight = if valid { child.weight } else { 1.0 };
                 match normalize(child.node, seen) {
                     None => {}
-                    // Un split de même axe est aplati : ses enfants prennent sa place.
+                    // Un split de même axe est aplati : ses enfants prennent sa place. Déjà
+                    // normalisé, il a des poids de somme 1 : ils se partagent `weight`.
                     Some(Node::Split(inner)) if inner.axis == axis => {
-                        let inner_sum: f32 = inner.children.iter().map(|c| c.weight).sum();
                         children.extend(inner.children.into_iter().map(|c| Child {
-                            weight: weight * c.weight / inner_sum,
+                            weight: weight * c.weight,
                             node: c.node,
                         }));
                     }
@@ -1287,5 +1301,270 @@ mod tests {
         assert_eq!(target(250.0, 200.0), None);
         assert_eq!(target(10.0, 200.0), None);
         assert_eq!(target(2000.0, 200.0), None, "hors des zones");
+        // Exactement à DROP_EDGE du bord : encore en onglet.
+        assert_eq!(target(625.0, 200.0).unwrap().placement, Placement::Tab);
+        assert_eq!(
+            target(990.0, 200.0).unwrap().placement,
+            Placement::Side(Direction::Right)
+        );
+    }
+
+    #[test]
+    fn cible_du_glisser_deposer_zone_decalee() {
+        // 1 | V[2 | 3] : la zone 3 commence à y = 200.
+        let mut tree = two_columns();
+        tree.split(p(2), Direction::Down, p(3)).unwrap();
+        let area = Bounds::new(0.0, 0.0, 1000.0, 400.0);
+        let target = |x, y| tree.drop_target(p(1), x, y, area, 0.0).unwrap();
+        let up = target(750.0, 210.0);
+        assert_eq!(up.anchor, p(3));
+        assert_eq!(up.placement, Placement::Side(Direction::Up));
+        assert_eq!(up.preview, Bounds::new(500.0, 200.0, 500.0, 100.0));
+        assert_eq!(target(750.0, 300.0).placement, Placement::Tab);
+    }
+
+    /// Nœuds construits sans réparation, pour vérifier que `is_valid` refuse chaque invariant
+    /// violé.
+    fn tabs(panels: &[u64], active: usize, preview: Option<u64>) -> Node {
+        Node::Tabs(TabGroup {
+            panels: panels.iter().copied().map(p).collect(),
+            active,
+            preview: preview.map(p),
+        })
+    }
+
+    fn split_of(axis: Axis, children: Vec<(f32, Node)>) -> Node {
+        Node::Split(Split {
+            axis,
+            children: children
+                .into_iter()
+                .map(|(weight, node)| Child { weight, node })
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn validation_refuse_chaque_invariant_viole() {
+        use Axis::{Horizontal as H, Vertical as V};
+        let raw = |root| LayoutTree { root };
+        let valid = split_of(
+            H,
+            vec![
+                (0.5, tabs(&[1, 2], 1, Some(2))),
+                (
+                    0.5,
+                    split_of(
+                        V,
+                        vec![(0.25, tabs(&[3], 0, None)), (0.75, tabs(&[4], 0, None))],
+                    ),
+                ),
+            ],
+        );
+        assert!(raw(valid).is_valid());
+        let invalid = [
+            (
+                "zone vide hors racine",
+                split_of(
+                    H,
+                    vec![(0.5, tabs(&[1], 0, None)), (0.5, tabs(&[], 0, None))],
+                ),
+            ),
+            ("onglet affiché hors limites", tabs(&[1, 2], 2, None)),
+            ("aperçu absent du groupe", tabs(&[1], 0, Some(9))),
+            (
+                "doublon",
+                split_of(
+                    H,
+                    vec![(0.5, tabs(&[1], 0, None)), (0.5, tabs(&[1], 0, None))],
+                ),
+            ),
+            (
+                "split à un enfant",
+                split_of(H, vec![(1.0, tabs(&[1], 0, None))]),
+            ),
+            (
+                "split dans un split de même axe",
+                split_of(
+                    H,
+                    vec![
+                        (0.5, tabs(&[1], 0, None)),
+                        (
+                            0.5,
+                            split_of(
+                                H,
+                                vec![(0.5, tabs(&[2], 0, None)), (0.5, tabs(&[3], 0, None))],
+                            ),
+                        ),
+                    ],
+                ),
+            ),
+            (
+                "somme des poids différente de 1",
+                split_of(
+                    H,
+                    vec![(0.5, tabs(&[1], 0, None)), (0.6, tabs(&[2], 0, None))],
+                ),
+            ),
+            (
+                "poids négatif",
+                split_of(
+                    H,
+                    vec![(1.5, tabs(&[1], 0, None)), (-0.5, tabs(&[2], 0, None))],
+                ),
+            ),
+            (
+                "poids nul",
+                split_of(
+                    H,
+                    vec![(1.0, tabs(&[1], 0, None)), (0.0, tabs(&[2], 0, None))],
+                ),
+            ),
+            (
+                "enfant invalide",
+                split_of(
+                    H,
+                    vec![(0.5, tabs(&[1], 5, None)), (0.5, tabs(&[2], 0, None))],
+                ),
+            ),
+        ];
+        for (reason, root) in invalid {
+            assert!(!raw(root).is_valid(), "{reason}");
+        }
+    }
+
+    #[test]
+    fn accesseurs() {
+        let mut tree = two_columns();
+        assert!(!tree.is_empty());
+        tree.add(p(3), Some(p(2))).unwrap();
+        tree.add(p(4), Some(p(3))).unwrap();
+        let group = tree.group_of(p(3)).unwrap();
+        assert_eq!(group.panels(), &[p(2), p(3), p(4)]);
+        assert_eq!(group.active_index(), 2);
+        assert!(tree.drag_divider(&[], 0, 250.0, AREA, 0.0, 0.0));
+        let Node::Split(split) = tree.root() else {
+            panic!("split attendu");
+        };
+        assert_eq!(split.axis(), Axis::Horizontal);
+        let weights: Vec<f32> = split.children().iter().map(Child::weight).collect();
+        assert_eq!(weights, vec![0.25, 0.75]);
+    }
+
+    #[test]
+    fn retirer_un_onglet_avant_l_onglet_affiche() {
+        let mut tree = LayoutTree::new();
+        for id in 1..=4 {
+            tree.add(p(id), None).unwrap();
+        }
+        tree.activate(p(3)).unwrap();
+        tree.set_preview(p(4), true).unwrap();
+        tree.remove(p(1)).unwrap();
+        assert_eq!(shape(&tree), "(2 *3 4)", "l'onglet affiché ne change pas");
+        assert_eq!(
+            tree.group_of(p(4)).unwrap().preview(),
+            Some(p(4)),
+            "aperçu gardé"
+        );
+        // Retirer le statut d'aperçu à un autre onglet ne touche pas à l'aperçu.
+        tree.set_preview(p(2), false).unwrap();
+        assert_eq!(tree.group_of(p(4)).unwrap().preview(), Some(p(4)));
+        tree.set_preview(p(4), false).unwrap();
+        assert_eq!(tree.group_of(p(4)).unwrap().preview(), None);
+    }
+
+    #[test]
+    fn diviser_vers_l_avant_dans_un_split_de_meme_axe() {
+        let mut tree = two_columns();
+        tree.split(p(1), Direction::Right, p(3)).unwrap();
+        assert_eq!(shape(&tree), "H[1 | 3 | 2]");
+        assert_eq!(weights(&tree), vec![0.25, 0.25, 0.5]);
+    }
+
+    /// 1 | 2 | 3, de poids 0,5, 0,25 et 0,25.
+    fn three_columns() -> LayoutTree {
+        let mut tree = two_columns();
+        tree.split(p(2), Direction::Right, p(3)).unwrap();
+        tree
+    }
+
+    #[test]
+    fn separations_avec_espace() {
+        let tree = three_columns();
+        let dividers = tree.dividers(AREA, 10.0);
+        assert_eq!(dividers[0].bounds, Bounds::new(490.0, 0.0, 10.0, 600.0));
+        assert_eq!(dividers[1].index, 1);
+        assert_eq!(dividers[1].bounds, Bounds::new(745.0, 0.0, 10.0, 600.0));
+    }
+
+    #[test]
+    fn glisser_une_separation_avec_espace() {
+        let mut tree = three_columns();
+        // La séparation 1 se centre sous le pointeur.
+        assert!(tree.drag_divider(&[], 1, 850.0, AREA, 10.0, 10.0));
+        assert_eq!(
+            tree.dividers(AREA, 10.0)[1].bounds,
+            Bounds::new(845.0, 0.0, 10.0, 600.0)
+        );
+    }
+
+    #[test]
+    fn glisser_sans_changement() {
+        let mut tree = two_columns();
+        assert!(
+            !tree.drag_divider(&[], 0, 500.0, AREA, 0.0, 0.0),
+            "déjà à cette place"
+        );
+        assert!(
+            !tree.drag_divider(&[], 0, 0.0, AREA, 0.0, 0.0),
+            "une zone ne disparaît pas"
+        );
+        assert!(
+            !tree.drag_divider(&[], 0, 100.0, AREA, 0.0, 10_000.0),
+            "taille minimale plus grande que la moitié : partage égal"
+        );
+        assert_eq!(weights(&tree), vec![0.5, 0.5]);
+        assert!(tree.is_valid());
+    }
+
+    #[test]
+    fn redimensionner_jusqu_aux_bornes() {
+        let mut tree = two_columns();
+        assert!(
+            !tree.resize(p(1), Axis::Horizontal, 10.0, AREA, 0.0, 10_000.0),
+            "taille minimale plus grande que la moitié : partage égal"
+        );
+        assert!(tree.resize(p(1), Axis::Horizontal, 1000.0, AREA, 0.0, 50.0));
+        assert_eq!(
+            weights(&tree),
+            vec![0.95, 0.05],
+            "taille minimale de la voisine"
+        );
+    }
+
+    #[test]
+    fn pas_de_voisin_au_bord() {
+        let mut tree = two_columns();
+        tree.split(p(2), Direction::Down, p(3)).unwrap();
+        let n = |panel, direction| tree.neighbor(p(panel), direction, AREA, 0.0);
+        assert_eq!(n(2, Direction::Right), None);
+        assert_eq!(n(3, Direction::Down), None);
+        assert_eq!(n(1, Direction::Right), Some(p(2)));
+    }
+
+    #[test]
+    fn json_abime_poids_nul_et_split_sans_panneau() {
+        let json = r#"{"split": {"axis": "horizontal", "children": [
+            {"weight": 0, "node": {"tabs": {"panels": [1]}}},
+            {"weight": 1, "node": {"tabs": {"panels": [2]}}}
+        ]}}"#;
+        let tree: LayoutTree = serde_json::from_str(json).unwrap();
+        assert_eq!(weights(&tree), vec![0.5, 0.5], "poids nul remplacé");
+        let json = r#"{"split": {"axis": "vertical", "children": [
+            {"weight": 1, "node": {"tabs": {"panels": []}}},
+            {"weight": 1, "node": {"tabs": {"panels": []}}}
+        ]}}"#;
+        let tree: LayoutTree = serde_json::from_str(json).unwrap();
+        assert!(tree.is_empty());
+        assert!(tree.is_valid());
     }
 }

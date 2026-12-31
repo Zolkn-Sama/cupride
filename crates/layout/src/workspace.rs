@@ -817,4 +817,137 @@ mod tests {
         );
         ws.move_to_window(b, first).unwrap();
     }
+
+    #[test]
+    fn liste_des_panneaux() {
+        let mut ws = Workspace::new();
+        assert_eq!(WindowId::new(7).to_string(), "7");
+        let a = ws.create(editor());
+        let b = ws.create(editor());
+        assert_eq!(ws.panel_count(), 2);
+        assert_eq!(ws.panels().map(Panel::id).collect::<Vec<_>>(), vec![a, b]);
+    }
+
+    /// Fenêtres 1, 2 et 3, chacune avec un panneau : `a` dans 1, `d` dans 2, `e` dans 3 ; `b`
+    /// est un second onglet de 1.
+    fn three_windows() -> (Workspace, [WindowId; 3], [PanelId; 4]) {
+        let mut ws = Workspace::new();
+        let first = ws.active_window().unwrap();
+        let a = ws.create(editor());
+        ws.tree_mut().add(a, None).unwrap();
+        let b = ws.create(editor());
+        ws.tree_mut().add(b, Some(a)).unwrap();
+        let second = ws.create_window();
+        let third = ws.create_window();
+        let d = ws.create(editor());
+        ws.focus_window(second);
+        ws.tree_mut().add(d, None).unwrap();
+        let e = ws.create(editor());
+        ws.focus_window(third);
+        ws.tree_mut().add(e, None).unwrap();
+        (ws, [first, second, third], [a, b, d, e])
+    }
+
+    #[test]
+    fn focus_d_une_fenetre_la_rend_la_plus_recente() {
+        let (mut ws, [first, second, _], [a, b, d, e]) = three_windows();
+        ws.focus(e).unwrap();
+        ws.focus(d).unwrap();
+        ws.focus(a).unwrap();
+        ws.focus(b).unwrap();
+        assert!(ws.focus_window(second));
+        // Fermer la fenêtre 2 rend le focus à la plus récente des autres : 1, pas la dernière
+        // ouverte.
+        ws.remove_window(second).unwrap();
+        assert_eq!(ws.active_window(), Some(first));
+        assert!(ws.is_valid());
+    }
+
+    #[test]
+    fn fermer_le_panneau_actif_le_remplace_par_son_voisin_d_onglet() {
+        // (a b c) | x : x puis b ont eu le focus ; fermer b affiche c, son voisin d'onglet, et
+        // non x, le panneau actif précédent.
+        let mut ws = Workspace::new();
+        let a = ws.create(editor());
+        ws.tree_mut().add(a, None).unwrap();
+        let b = ws.create(editor());
+        ws.tree_mut().add(b, Some(a)).unwrap();
+        let c = ws.create(editor());
+        ws.tree_mut().add(c, Some(b)).unwrap();
+        let x = ws.create(editor());
+        ws.tree_mut().split(a, Direction::Right, x).unwrap();
+        ws.focus(x).unwrap();
+        ws.focus(b).unwrap();
+        ws.remove(b);
+        assert_eq!(ws.active(), Some(c));
+    }
+
+    #[test]
+    fn le_remplacant_devient_le_plus_recent() {
+        // Le panneau qui remplace celui qu'on ferme passe en tête des récents.
+        let (mut ws, [first, _, third], [a, b, d, e]) = three_windows();
+        ws.focus(a).unwrap();
+        ws.focus(d).unwrap();
+        ws.focus(e).unwrap();
+        ws.focus(b).unwrap();
+        ws.remove(b);
+        assert_eq!(ws.active(), Some(a));
+        ws.focus(e).unwrap();
+        ws.remove_window(third).unwrap();
+        assert_eq!(ws.active_window(), Some(first), "a est plus récent que d");
+    }
+
+    #[test]
+    fn les_recents_des_autres_fenetres_sont_gardes() {
+        // Fermer le panneau actif ne fait pas oublier les panneaux des autres fenêtres.
+        let (mut ws, [first, second, _], [a, b, d, e]) = three_windows();
+        ws.focus(a).unwrap();
+        ws.focus(e).unwrap();
+        ws.focus(d).unwrap();
+        ws.focus(b).unwrap();
+        ws.remove(b);
+        ws.remove(a);
+        assert_eq!(ws.active_window(), Some(first));
+        ws.remove_window(first).unwrap();
+        assert_eq!(ws.active_window(), Some(second), "d est le plus récent");
+    }
+
+    #[test]
+    fn validation_refuse_chaque_invariant_viole() {
+        let one = PanelId::new(1);
+        let two = PanelId::new(2);
+        let model = |id| (id, Panel::new(id, editor()));
+        // Un seul panneau, `one`, dans la fenêtre 1, avec son modèle.
+        let valid = || {
+            let mut ws = Workspace::new();
+            ws.windows[0].tree = LayoutTree::unchecked_tabs(vec![one], 0);
+            ws.panels.extend([model(one)]);
+            ws
+        };
+        assert!(valid().is_valid());
+        let mut cases: Vec<(&str, Workspace)> = Vec::new();
+        let mut ws = valid();
+        ws.windows[0].tree = LayoutTree::unchecked_tabs(vec![one], 3);
+        cases.push(("arbre invalide", ws));
+        let mut ws = valid();
+        ws.windows[0].active = Some(two);
+        cases.push(("panneau actif hors de l'arbre", ws));
+        let mut ws = valid();
+        let id = ws.create_window();
+        ws.window_mut(id).unwrap().tree = LayoutTree::unchecked_tabs(vec![one], 0);
+        cases.push(("panneau dans deux fenêtres", ws));
+        let mut ws = valid();
+        ws.panels.extend([model(two)]);
+        cases.push(("modèle hors des arbres", ws));
+        let mut ws = valid();
+        ws.panels.clear();
+        ws.panels.extend([model(two)]);
+        cases.push(("panneau sans modèle", ws));
+        let mut ws = valid();
+        ws.active_window = Some(WindowId::new(9));
+        cases.push(("fenêtre active inconnue", ws));
+        for (reason, ws) in cases {
+            assert!(!ws.is_valid(), "{reason}");
+        }
+    }
 }

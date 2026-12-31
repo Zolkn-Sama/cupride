@@ -1,0 +1,21 @@
+# Configuration de cargo-mutants (tests de mutation, voir CONTRIBUTING.md#tests).
+#
+# Seuls les mutants équivalents sont exclus : ceux qu'aucun test ne peut distinguer du code
+# d'origine. Chaque exclusion porte sur le nom de la fonction, jamais sur un numéro de ligne, et
+# dit pourquoi le mutant est équivalent. Tout autre survivant est un test manquant.
+
+exclude_re = [
+    # cupride-layout
+
+    # Les zones d'un layout ne se chevauchent jamais : une voisine est à une distance positive
+    # ou nulle, une zone du côté opposé à moins sa largeur. La tolérance, réduite (`*`) ou
+    # supprimée, ne change donc aucun résultat.
+    'replace \+ with \* in LayoutTree::neighbor',
+    # Une zone qui ne touche que par un coin (recouvrement nul) a toujours, à la même distance,
+    # une voisine qui recouvre le bord, préférée car elle recouvre davantage.
+    'replace > with >= in LayoutTree::neighbor',
+    # Égalités exactes de flottants inatteignables : |somme - 1| ne vaut jamais exactement 1e-3
+    # en f32, et un écart de poids d'exactement 1e-6 n'arrive pas.
+    'replace < with <= in sums_to_one',
+    'replace > with >= in set_pair',
+]

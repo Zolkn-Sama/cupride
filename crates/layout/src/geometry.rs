@@ -202,6 +202,39 @@ mod tests {
     }
 
     #[test]
+    fn parts_selon_les_poids() {
+        assert_eq!(
+            spans(100.0, 3.0, &[1.0, 1.0, 1.0]),
+            vec![(0.0, 31.0), (34.0, 32.0), (69.0, 31.0)],
+            "un espace entre chaque part"
+        );
+        assert_eq!(
+            spans(100.0, 0.0, &[1.0, 3.0]),
+            vec![(0.0, 25.0), (25.0, 75.0)]
+        );
+        assert_eq!(
+            spans(90.0, 0.0, &[0.0, 0.0, 0.0]),
+            vec![(0.0, 30.0), (30.0, 30.0), (60.0, 30.0)],
+            "poids nuls : parts égales"
+        );
+        assert_eq!(
+            spans(100.4, 0.0, &[1.0, 1.0]),
+            vec![(0.0, 50.0), (50.0, 100.4 - 50.0)],
+            "la dernière part va jusqu'au bout"
+        );
+    }
+
+    #[test]
+    fn rectangle() {
+        let b = Bounds::new(10.0, 20.0, 100.0, 50.0);
+        assert_eq!(b.center(), (60.0, 45.0));
+        assert!(b.contains(10.0, 20.0));
+        assert!(b.contains(109.0, 69.0));
+        assert!(!b.contains(110.0, 30.0), "bord droit exclu");
+        assert!(!b.contains(50.0, 70.0), "bord bas exclu");
+    }
+
+    #[test]
     fn directions() {
         assert_eq!(Direction::parse("up"), Some(Direction::Up));
         assert_eq!(Direction::parse("haut"), None);
