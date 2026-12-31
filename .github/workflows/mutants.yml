@@ -1,0 +1,49 @@
+name: Mutations
+
+# Tests de mutation (cargo-mutants) sur cupride-text, cupride-layout et cupride-core : chaque
+# lundi et à la demande, jamais à chaque PR (plusieurs heures de calcul). Les mutants justifiés
+# sont exclus dans .cargo/mutants.toml : tout autre survivant fait échouer le workflow.
+# Voir CONTRIBUTING.md#tests.
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+  # Temporaire (QA-03) : première campagne sur cupride-core, à retirer avant la fusion.
+  push:
+    branches: [qa-03]
+    paths: [.github/workflows/mutants.yml]
+
+concurrency:
+  group: mutants
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  mutants:
+    name: Mutations (part ${{ matrix.shard }}/8)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: Mutants
+        run: >
+          cargo mutants --no-shuffle --shard ${{ matrix.shard }}/8 -j 2
+          ${{ github.event_name == 'push' && '-p cupride-core'
+          || '-p cupride-text -p cupride-layout -p cupride-core' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: mutants.out
+          if-no-files-found: ignore
